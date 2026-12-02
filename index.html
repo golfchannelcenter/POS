@@ -205,7 +205,10 @@ import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from 'htt
 const CFG=window.FIREBASE_CONFIG||{};
 const configured=CFG.apiKey&&!String(CFG.apiKey).startsWith('ใส่');
 let F=null,AUTH=null;
-if(configured){const fapp=initializeApp(CFG);F=initializeFirestore(fapp,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});AUTH=getAuth(fapp)}
+if(configured){const fapp=initializeApp(CFG);
+  try{F=initializeFirestore(fapp,{experimentalAutoDetectLongPolling:true,localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})})}
+  catch(e){console.error('firestore cache init failed, using memory',e);F=initializeFirestore(fapp,{experimentalAutoDetectLongPolling:true})}
+  AUTH=getAuth(fapp)}
 const wrapDoc=s=>({id:s.id,exists:s.exists(),data:()=>s.data(),metadata:s.metadata});
 const FDB={
   doc:p=>({set:d=>setDoc(doc(F,p),d),update:d=>updateDoc(doc(F,p),d),delete:()=>deleteDoc(doc(F,p)),
@@ -441,16 +444,18 @@ function subSales(){salesUnsub&&salesUnsub();salesUnsub=null;dayUnsub&&dayUnsub(
   dayUnsub=db.doc('days/'+sDate).onSnapshot(s=>{dayDoc=s.exists?s.data():{};if(location.hash==='#sales')renderSales()},err);
   if(sDate===today){salesOrders=todayOrders;renderSales();return}
   salesUnsub=db.collection(`days/${sDate}/orders`).onSnapshot(s=>{salesOrders=rows(s);renderSales()},err)}
-function err(e){banner('เชื่อมต่อข้อมูลไม่ได้ ('+(e&&e.code||'unknown')+') — ข้อมูลที่เห็นอาจไม่อัปเดต');$('#dot').className='dot off'}
+function err(e){console.error('[POS] firestore error',e);const c=e&&e.code||'unknown';
+  banner(c==='permission-denied'?'บัญชีนี้ไม่มีสิทธิ์เข้าข้อมูลร้าน (permission-denied) — ตรวจอีเมลใน Firestore Rules':'เชื่อมต่อข้อมูลไม่ได้ ('+c+') — ข้อมูลที่เห็นอาจไม่อัปเดต');$('#dot').className='dot off'}
+let online=false;function markOnline(meta){if(online||!meta||meta.fromCache)return;online=true;clearTimeout(window.__posTimer);banner('');$('#dot').className='dot on'}
 async function boot(){
   if(boot.done)return;boot.done=true;
   document.querySelector('#otype button').classList.add('cur');renderRef();renderCart();$('#sDate').value=today;route();
-  const timer=setTimeout(()=>{banner('ยังเชื่อมต่อข้อมูลไม่ได้ — ตรวจอินเทอร์เน็ต (ขายต่อได้ ระบบจะส่งข้อมูลขึ้นเมื่อเน็ตกลับมา)');$('#dot').className='dot off'},10000);
+  window.__posTimer=setTimeout(()=>{if(online)return;banner('ยังเชื่อมต่อข้อมูลไม่ได้ — ตรวจอินเทอร์เน็ต (ขายต่อได้ ระบบจะส่งข้อมูลขึ้นเมื่อเน็ตกลับมา)');$('#dot').className='dot off'},10000);
   db=FDB;
-  db.doc('config/shop').onSnapshot(s=>{if(s.exists)shop={...shop,...s.data()};$('#shopName').textContent=shop.name;document.title=shop.name;renderRef();if(location.hash==='#settings')fillSettings()},err);
-  db.doc('config/cats').onSnapshot(s=>{cats=s.exists&&Array.isArray(s.data().list)?s.data().list.map(String):[];renderCats();renderGrid();if(location.hash==='#menu')renderMenuAdmin()},err);
-  db.collection('modgroups').onSnapshot(s=>{groups=rows(s);if(location.hash==='#menu')renderMenuAdmin()},err);
-  db.collection('menu').onSnapshot(s=>{menu=rows(s);if(!s.metadata.fromCache){clearTimeout(timer);banner('');$('#dot').className='dot on'}renderCats();renderGrid();renderCart();if(location.hash==='#menu')renderMenuAdmin()},err);
+  db.doc('config/shop').onSnapshot(s=>{markOnline(s.metadata);if(s.exists)shop={...shop,...s.data()};$('#shopName').textContent=shop.name;document.title=shop.name;renderRef();if(location.hash==='#settings')fillSettings()},err);
+  db.doc('config/cats').onSnapshot(s=>{markOnline(s.metadata);cats=s.exists&&Array.isArray(s.data().list)?s.data().list.map(String):[];renderCats();renderGrid();if(location.hash==='#menu')renderMenuAdmin()},err);
+  db.collection('modgroups').onSnapshot(s=>{markOnline(s.metadata);groups=rows(s);if(location.hash==='#menu')renderMenuAdmin()},err);
+  db.collection('menu').onSnapshot(s=>{menu=rows(s);markOnline(s.metadata);renderCats();renderGrid();renderCart();if(location.hash==='#menu')renderMenuAdmin()},err);
   subToday();subSales();
   setInterval(()=>{const d=dkey();if(d!==today){if(sDate===today)sDate=d;today=d;$('#sDate').value=sDate;subToday();subSales()}},60000)}
 function showLogin(msg){openDlg(`<h3>เข้าสู่ระบบร้าน</h3><form id="lgForm" class="form" style="max-width:none"><label>อีเมล<input name="e" type="email" autocomplete="username" required></label><label>รหัสผ่าน<input name="p" type="password" autocomplete="current-password" required></label>${msg?`<p class="small" style="color:var(--acc);margin:0">${esc(msg)}</p>`:''}<button class="pri" type="submit">เข้าสู่ระบบ</button></form>`);
