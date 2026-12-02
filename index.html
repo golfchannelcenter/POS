@@ -50,7 +50,11 @@ h2{font-size:22px;margin:0 0 12px;line-height:1.2}
 .cats button{flex:none;border-radius:999px}
 .cats button.cur{background:var(--ink);color:var(--panel);border-color:var(--ink)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
-.item{display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;text-align:left;min-height:92px;padding:12px;border-radius:14px}
+.item{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:6px;text-align:left;min-height:92px;padding:8px 8px 10px;border-radius:14px}
+.item .ph{width:100%;aspect-ratio:4/3;border-radius:10px;object-fit:cover;background:var(--soft);display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:700;color:var(--acc)}
+.item b,.item span{padding:0 4px}
+.thumb{width:48px;height:48px;border-radius:8px;object-fit:cover;background:var(--soft);display:block}
+.imgbox{display:flex;gap:12px;align-items:center}.imgbox img,.imgbox .ph{width:96px;height:96px;border-radius:12px;object-fit:cover;background:var(--soft);display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:13px}
 .item b{font-weight:600;line-height:1.3}
 .item span{color:var(--mute);font-variant-numeric:tabular-nums}
 .item.out{opacity:.4;text-decoration:line-through}
@@ -246,6 +250,12 @@ function route(){const v=(location.hash||'#pos').slice(1);const ok=['pos','bar',
 addEventListener('hashchange',route);
 
 /* ---------- POS ---------- */
+const safeImg=u=>typeof u==='string'&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(u)?u:'';
+const phOf=m=>{const u=safeImg(m.img);return u?`<img class="ph" src="${u}" alt="" loading="lazy">`:`<span class="ph" aria-hidden="true">${esc(String(m.name||'?').trim().charAt(0))}</span>`};
+function shrinkImage(file){return new Promise((res,rej)=>{const r=new FileReader();r.onerror=rej;r.onload=()=>{const im=new Image();im.onerror=rej;im.onload=()=>{
+  const W=400,H=300,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+  const sc=Math.max(W/im.width,H/im.height),w=im.width*sc,h=im.height*sc;x.fillStyle='#fff';x.fillRect(0,0,W,H);x.drawImage(im,(W-w)/2,(H-h)/2,w,h);
+  let q=.75,u=c.toDataURL('image/jpeg',q);while(u.length>60000&&q>.35){q-=.1;u=c.toDataURL('image/jpeg',q)}res(u)};im.src=r.result};r.readAsDataURL(file)})}
 const priceOf=it=>(otype==='delivery'&&+it.dprice>0)?+it.dprice:+it.price||0;
 const catOrder=()=>{const used=[...new Set(menu.map(m=>m.cat||'อื่นๆ'))];return [...cats.filter(c=>used.includes(c)),...used.filter(c=>!cats.includes(c))]};
 const catIdx=c=>{const i=cats.indexOf(c);return i<0?999:i};
@@ -253,7 +263,7 @@ function renderCats(){const cs=['ทั้งหมด',...catOrder()];if(!cs.in
   $('#cats').innerHTML=cs.map(c=>`<button data-c="${esc(c)}" class="${c===cat?'cur':''}">${esc(c)}</button>`).join('')}
 function renderGrid(){const q=$('#q').value.trim().toLowerCase();
   const list=menu.filter(m=>(cat==='ทั้งหมด'||(m.cat||'อื่นๆ')===cat)&&(!q||String(m.name).toLowerCase().includes(q))).sort((a,b)=>catIdx(a.cat)-catIdx(b.cat)||(a.sort||0)-(b.sort||0)||String(a.name).localeCompare(b.name,'th'));
-  $('#grid').innerHTML=list.length?list.map(m=>`<button class="item ${m.out?'out':''}" data-id="${esc(m.id)}" ${m.out?'disabled':''}><b>${esc(m.name)}</b><span>${baht(priceOf(m))}${m.out?' · หมด':''}</span></button>`).join(''):`<div class="empty">${menu.length?'ไม่พบเมนู':'ยังไม่มีเมนู — เพิ่มได้ที่แท็บ "เมนู"'}</div>`}
+  $('#grid').innerHTML=list.length?list.map(m=>`<button class="item ${m.out?'out':''}" data-id="${esc(m.id)}" ${m.out?'disabled':''}>${phOf(m)}<b>${esc(m.name)}</b><span>${baht(priceOf(m))}${m.out?' · หมด':''}</span></button>`).join(''):`<div class="empty">${menu.length?'ไม่พบเมนู':'ยังไม่มีเมนู — เพิ่มได้ที่แท็บ "เมนู"'}</div>`}
 $('#cats').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cat=b.dataset.c;renderCats();renderGrid()});
 $('#q').addEventListener('input',renderGrid);
 $('#grid').addEventListener('click',e=>{const b=e.target.closest('.item');if(!b)return;const m=menu.find(x=>x.id===b.dataset.id);if(!m)return;
@@ -393,9 +403,9 @@ $('#catT').addEventListener('click',async e=>{const b=e.target.closest('button')
   else if(d.delc!=null){const c=l[+d.delc];const n=menu.filter(m=>m.cat===c).length;
     if(n){toast(`ย้าย ${n} เมนูออกจากหมวดนี้ก่อนจึงจะลบได้`);return}l.splice(+d.delc,1);saveCats(l)}});
 function renderMenuAdmin(){renderCatAdmin();const list=[...menu].sort((a,b)=>catIdx(a.cat)-catIdx(b.cat)||(a.sort||0)-(b.sort||0));
-  $('#menuT').innerHTML=`<thead><tr><th>หมวด</th><th>เมนู</th><th class="n">ราคา</th><th class="n">ราคาเดลิเวอรี</th><th>ตัวเลือก</th><th>สถานะ</th><th></th></tr></thead><tbody>`+(list.map(m=>`<tr><td>${esc(m.cat)}</td><td><b>${esc(m.name)}</b></td><td class="n">${baht(m.price)}</td><td class="n">${+m.dprice?baht(m.dprice):'-'}</td>
+  $('#menuT').innerHTML=`<thead><tr><th>รูป</th><th>หมวด</th><th>เมนู</th><th class="n">ราคา</th><th class="n">ราคาเดลิเวอรี</th><th>ตัวเลือก</th><th>สถานะ</th><th></th></tr></thead><tbody>`+(list.map(m=>`<tr><td>${safeImg(m.img)?`<img class="thumb" src="${safeImg(m.img)}" alt="">`:'<span class="thumb"></span>'}</td><td>${esc(m.cat)}</td><td><b>${esc(m.name)}</b></td><td class="n">${baht(m.price)}</td><td class="n">${+m.dprice?baht(m.dprice):'-'}</td>
     <td class="small">${esc((m.groups||[]).map(id=>(groups.find(g=>g.id===id)||{}).name).filter(Boolean).join(', '))}</td>
-    <td><button class="${m.out?'pri':'ghost'}" data-out="${esc(m.id)}">${m.out?'หมด':'มีขาย'}</button></td><td><button class="ghost" data-edit="${esc(m.id)}">แก้ไข</button></td></tr>`).join('')||'<tr><td colspan="7" class="muted">ยังไม่มีเมนู</td></tr>')+'</tbody>';
+    <td><button class="${m.out?'pri':'ghost'}" data-out="${esc(m.id)}">${m.out?'หมด':'มีขาย'}</button></td><td><button class="ghost" data-edit="${esc(m.id)}">แก้ไข</button></td></tr>`).join('')||'<tr><td colspan="8" class="muted">ยังไม่มีเมนู</td></tr>')+'</tbody>';
   $('#grpT').innerHTML=`<thead><tr><th>ชุดตัวเลือก</th><th>ตัวเลือก</th><th>แบบ</th><th></th></tr></thead><tbody>`+(groups.map(g=>`<tr><td><b>${esc(g.name)}</b></td><td class="small">${esc((g.opts||[]).map(o=>o.n+(+o.p?` +${o.p}`:'')).join(', '))}</td><td class="small">${g.multi?'เลือกได้หลายอัน':'เลือก 1'}${g.req?' · บังคับ':''}</td><td><button class="ghost" data-gedit="${esc(g.id)}">แก้ไข</button></td></tr>`).join('')||'<tr><td colspan="4" class="muted">ยังไม่มีชุดตัวเลือก</td></tr>')+'</tbody>'}
 $('#menuT').addEventListener('click',e=>{const o=e.target.closest('[data-out]'),ed=e.target.closest('[data-edit]');
   if(o){const m=menu.find(x=>x.id===o.dataset.out);if(m)w(db.doc('menu/'+m.id).update({out:!m.out}))}
@@ -404,16 +414,21 @@ $('#btnAddItem').onclick=()=>itemDialog(null);
 function itemDialog(m){if(!cats.length){toast('เพิ่มหมวดก่อน แล้วค่อยเพิ่มเมนู');return}
   const isNew=!m;m=m||{name:'',cat:cats[0],price:'',dprice:'',groups:[],sort:menu.length+1};const opts=cats.includes(m.cat)?cats:[m.cat,...cats];
   openDlg(`<h3>${isNew?'เพิ่มเมนู':'แก้ไขเมนู'}</h3><div class="form">
+    <div class="imgbox"><span id="iPrev">${safeImg(m.img)?`<img src="${safeImg(m.img)}" alt="">`:'<span class="ph">ไม่มีรูป</span>'}</span>
+      <div style="display:grid;gap:6px;flex:1"><label class="small" style="font-weight:500">รูปเมนู<input id="iImg" type="file" accept="image/*"></label><button type="button" class="ghost small" id="iImgDel">ลบรูป</button></div></div>
     <label>ชื่อเมนู<input id="iName" value="${esc(m.name)}"></label>
     <label>หมวด<select id="iCat">${opts.map(c=>`<option ${c===m.cat?'selected':''}>${esc(c)}</option>`).join('')}</select></label>
     <div class="row"><label>ราคา (บาท)<input id="iPrice" type="number" inputmode="decimal" value="${esc(m.price)}"></label><label>ราคาเดลิเวอรี<input id="iD" type="number" inputmode="decimal" placeholder="เท่าหน้าร้าน" value="${+m.dprice?esc(m.dprice):''}"></label></div>
     <div class="grp"><b>ชุดตัวเลือก</b><div class="chips">${groups.map(g=>`<label><input type="checkbox" value="${esc(g.id)}" ${(m.groups||[]).includes(g.id)?'checked':''}>${esc(g.name)}</label>`).join('')||'<span class="muted small">ยังไม่มีชุดตัวเลือก</span>'}</div></div>
     <label>ลำดับแสดง<input id="iSort" type="number" value="${esc(m.sort||0)}"></label></div>
     <div class="row">${isNew?'':'<button class="ghost" id="iDel">ลบ</button>'}<button class="ghost" id="iNo">ยกเลิก</button><button class="pri" id="iYes">บันทึก</button></div>`);
+  let img=safeImg(m.img);
+  $('#iImg').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{img=await shrinkImage(f);$('#iPrev').innerHTML=`<img src="${img}" alt="">`}catch(_){toast('เปิดรูปนี้ไม่ได้ ลองรูปอื่น')}};
+  $('#iImgDel').onclick=()=>{img='';$('#iImg').value='';$('#iPrev').innerHTML='<span class="ph">ไม่มีรูป</span>'};
   $('#iNo').onclick=closeDlg;
   $('#iDel')&&($('#iDel').onclick=()=>{closeDlg();w(db.doc('menu/'+m.id).delete()).then(ok=>ok&&toast('ลบแล้ว'))});
   $('#iYes').onclick=()=>{const d={name:$('#iName').value.trim(),cat:$('#iCat').value,price:+$('#iPrice').value||0,dprice:+$('#iD').value||0,
-      groups:[...document.querySelectorAll('#dlg .chips input:checked')].map(i=>i.value),sort:+$('#iSort').value||0,out:!!m.out};
+      groups:[...document.querySelectorAll('#dlg .chips input:checked')].map(i=>i.value),sort:+$('#iSort').value||0,out:!!m.out,img};
     if(!d.name){toast('ใส่ชื่อเมนู');return}closeDlg();w(db.doc('menu/'+(m.id||uid())).set(d)).then(ok=>ok&&toast('บันทึกแล้ว'))}}
 $('#grpT').addEventListener('click',e=>{const b=e.target.closest('[data-gedit]');if(b)grpDialog(groups.find(g=>g.id===b.dataset.gedit))});
 $('#btnAddGrp').onclick=()=>grpDialog(null);
