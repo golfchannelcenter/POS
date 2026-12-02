@@ -1,0 +1,14 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // เฉพาะอีเมลในรายการนี้เท่านั้นที่อ่าน/เขียนข้อมูลร้านได้
+    // แก้เป็นอีเมลบัญชีร้านที่สร้างใน Authentication (เพิ่มได้หลายอีเมล)
+    function isShop() {
+      return request.auth != null
+        && request.auth.token.email in ['shop@example.com'];
+    }
+    match /{document=**} {
+      allow read, write: if isShop();
+    }
+  }
+}
