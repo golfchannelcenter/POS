@@ -106,6 +106,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .x{text-decoration:line-through;color:var(--mute)}
 .form{display:grid;gap:12px;max-width:560px}
 .form label{display:grid;gap:4px;font-weight:500}
+body.staff .adm{display:none!important}
 @media(max-width:900px){.pos{grid-template-columns:minmax(0,1fr)}.cart{position:static}.lines{max-height:none}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}nav a{padding:8px 10px}}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
@@ -116,7 +117,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <header>
   <h1><span class="dot" id="dot" title="สถานะการเชื่อมต่อ"></span><span id="shopName">POS ร้านขนม</span></h1>
   <nav id="nav">
-    <a href="#pos">ขาย</a><a href="#bar">บาร์</a><a href="#sales">ยอดขาย</a><a href="#menu">เมนู</a><a href="#settings">ตั้งค่า</a>
+    <a href="#pos">ขาย</a><a href="#bar">บาร์</a><a href="#sales">ยอดขาย</a><a href="#menu" class="adm">เมนู</a><a href="#settings">ตั้งค่า</a>
   </nav>
 </header>
 <div class="banner" id="banner" hidden></div>
@@ -185,14 +186,24 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 
   <section class="view" id="v-settings">
     <h2>ตั้งค่าร้าน</h2>
-    <form class="form card" id="setForm">
+    <form class="form card adm" id="setForm">
       <label>ชื่อร้าน<input name="name" maxlength="60"></label>
       <label>พร้อมเพย์ (เบอร์มือถือ หรือเลขผู้เสียภาษี 13 หลัก)<input name="pp" inputmode="numeric" maxlength="20"></label>
       <label>แอปเดลิเวอรี (คั่นด้วยจุลภาค)<input name="apps" placeholder="Grab, LINE MAN, Robinhood"></label>
       <button class="pri" type="submit">บันทึก</button>
       <p class="small muted" style="margin:0">เครื่องแคชเชียร์และจอบาร์ที่ล็อกอินบัญชีร้านจะเห็นข้อมูลชุดเดียวกันทันที</p>
     </form>
-    <div class="card form" style="margin-top:16px"><div>ล็อกอินอยู่: <b id="who"></b></div><button id="btnLogout" class="ghost">ออกจากระบบเครื่องนี้</button></div>
+    <div class="card adm" style="margin-top:16px;max-width:760px">
+      <h3 style="margin-top:0">ผู้ใช้และสิทธิ์</h3>
+      <p class="small muted" style="margin-top:-6px">เจ้าของ/แอดมิน: ทำได้ทุกอย่าง · พนักงาน: ขาย บาร์ ยอดขาย รับเงิน ปิดยอด แต่แก้เมนูและตั้งค่าไม่ได้</p>
+      <div class="scroll"><table class="stack" id="staffT"></table></div>
+      <form id="staffForm" class="form" style="margin-top:12px;max-width:none">
+        <div class="row"><label>อีเมล<input name="e" type="email" required autocomplete="off"></label><label>สิทธิ์<select name="r"><option value="staff">พนักงาน</option><option value="admin">แอดมิน</option></select></label></div>
+        <label>รหัสผ่านเริ่มต้น (อย่างน้อย 6 ตัว · ถ้าอีเมลนี้มีบัญชีอยู่แล้ว เว้นว่างได้)<input name="p" type="password" autocomplete="new-password" minlength="6"></label>
+        <button class="pri" type="submit">เพิ่มผู้ใช้</button>
+      </form>
+    </div>
+    <div class="card form" style="margin-top:16px"><div>ล็อกอินอยู่: <b id="who"></b> · สิทธิ์: <b id="myRole"></b></div><button id="btnLogout" class="ghost">ออกจากระบบเครื่องนี้</button></div>
   </section>
 </main>
 
@@ -204,7 +215,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,doc,collection,setDoc,updateDoc,deleteDoc,onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,createUserWithEmailAndPassword} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 {
 const CFG=window.FIREBASE_CONFIG||{};
 const configured=CFG.apiKey&&!String(CFG.apiKey).startsWith('ใส่');
@@ -229,7 +240,7 @@ const TYPES={dine:'ทานที่ร้าน',bay:'เบย์',take:'ก�
 const PAYS={cash:'เงินสด',promptpay:'พร้อมเพย์',transfer:'โอน/อื่นๆ',app:'แอปเก็บเงิน'};
 const STAT={new:'รอทำ',making:'กำลังทำ',done:'เสร็จ รอส่ง',served:'ส่งแล้ว'};
 
-let db=null, shop={name:'POS ร้านขนม',pp:'',apps:'Grab, LINE MAN, Robinhood'}, menu=[], groups=[], cats=[], today=dkey(), todayOrders=[], seen=new Set(), firstLoad=true;
+let role='', me='', staff=[], db=null, shop={name:'POS ร้านขนม',pp:'',apps:'Grab, LINE MAN, Robinhood'}, menu=[], groups=[], cats=[], today=dkey(), todayOrders=[], seen=new Set(), firstLoad=true;
 let cart=[], otype='dine', ref='', app='', appRef='', cat='ทั้งหมด';
 let sDate=today, salesOrders=[], salesUnsub=null, dayDoc={}, dayUnsub=null, todayUnsub=null, sound=false, actx=null;
 
@@ -243,10 +254,10 @@ function ask(title,label,cb){openDlg(`<h3>${esc(title)}</h3><label>${esc(label)}
 function w(p){p.catch(e=>toast('บันทึกไม่สำเร็จ: '+(e&&e.code||'ลองใหม่')));return Promise.race([p.then(()=>true,()=>false),new Promise(r=>setTimeout(()=>r(true),1200))])}
 
 /* ---------- routing ---------- */
-function route(){const v=(location.hash||'#pos').slice(1);const ok=['pos','bar','sales','menu','settings'].includes(v)?v:'pos';
+function route(){const v=(location.hash||'#pos').slice(1);let ok=['pos','bar','sales','menu','settings'].includes(v)?v:'pos';if(role==='staff'&&ok==='menu')ok='pos';
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('cur',s.id==='v-'+ok));
   document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('cur',a.getAttribute('href')==='#'+ok));
-  if(ok==='sales')renderSales();if(ok==='bar')renderBar();if(ok==='menu')renderMenuAdmin();if(ok==='settings')fillSettings()}
+  if(ok==='sales')renderSales();if(ok==='bar')renderBar();if(ok==='menu')renderMenuAdmin();if(ok==='settings'){fillSettings();renderStaff()}}
 addEventListener('hashchange',route);
 
 /* ---------- POS ---------- */
@@ -303,7 +314,7 @@ function validRef(){if(otype==='bay'&&!String(ref).trim()){toast('กรุณ�
 function buildOrder(){const used=todayOrders.map(o=>+o.no||0);return{no:(used.length?Math.max(...used):0)+1,ts:Date.now(),time:hm(),date:today,type:otype,ref:String(ref).trim(),
   app:otype==='delivery'?app:'',appRef:otype==='delivery'?String(appRef).trim():'',
   items:cart.map(l=>({name:l.name,unit:lineUnit(l),qty:l.qty,opts:l.opts.map(o=>o.n),note:l.note})),
-  sub:sub(),disc:+$('#disc').value||0,total:grand(),paid:false,method:'',recv:0,change:0,status:'new',cancel:null}}
+  sub:sub(),disc:+$('#disc').value||0,total:grand(),by:me,paid:false,method:'',recv:0,change:0,status:'new',cancel:null}}
 async function saveOrder(o){const id=uid();if(await w(db.doc(`days/${today}/orders/${id}`).set(o))){toast(`ออเดอร์ #${pad(o.no)} ส่งเข้าบาร์แล้ว`);cart=[];ref='';appRef='';$('#disc').value=0;renderRef();renderCart()}}
 $('#btnHold').onclick=()=>{if(!validRef())return;saveOrder(buildOrder())};
 $('#btnPay').onclick=()=>{if(!validRef())return;const o=buildOrder();payDialog(o.total,otype==='delivery',(pay)=>{Object.assign(o,pay,{paid:true});saveOrder(o)})};
@@ -372,7 +383,7 @@ function renderSales(){const list=salesOrders;const live=list.filter(o=>!o.cance
   $('#cSave').onclick=()=>w(db.doc('days/'+sDate).set({open:+$('#cOpen').value||0,count:$('#cCount').value===''?null:+$('#cCount').value,ts:Date.now()})).then(ok=>ok&&toast('บันทึกแล้ว'))}
 $('#billT').addEventListener('click',e=>{const p=e.target.closest('[data-pay]'),c=e.target.closest('[data-cancel]');
   if(p){const o=salesOrders.find(x=>x.id===p.dataset.pay);if(o)payDialog(+o.total,o.type==='delivery',pay=>w(db.doc(`days/${sDate}/orders/${o.id}`).update({...pay,paid:true})))}
-  if(c)ask('ยกเลิกบิล','เหตุผล',reason=>w(db.doc(`days/${sDate}/orders/${c.dataset.cancel}`).update({cancel:{reason,ts:Date.now()}})))});
+  if(c)ask('ยกเลิกบิล','เหตุผล',reason=>w(db.doc(`days/${sDate}/orders/${c.dataset.cancel}`).update({cancel:{reason,ts:Date.now(),by:me}})))});
 $('#sDate').addEventListener('change',e=>{sDate=e.target.value||today;subSales()});
 $('#btnCsv').onclick=async()=>{const rows=[['วันที่','เลข','เวลา','ช่องทาง','อ้างอิง','รายการ','ยอดก่อนลด','ส่วนลด','ยอดสุทธิ','ชำระ','สถานะ']];
   for(const o of [...salesOrders].sort((a,b)=>a.ts-b.ts))rows.push([sDate,o.no,o.time,o.type==='delivery'?o.app:TYPES[o.type],o.type==='delivery'?o.appRef:o.ref,(o.items||[]).map(i=>`${i.qty}x ${i.name}${i.opts&&i.opts.length?' ('+i.opts.join('/')+')':''}`).join('; '),o.sub,o.disc,o.total,o.paid?PAYS[o.method]:'ค้างจ่าย',o.cancel?'ยกเลิก: '+o.cancel.reason:'']);
@@ -444,6 +455,28 @@ function grpDialog(g){const isNew=!g;g=g||{name:'',opts:[],multi:false,req:false
     const d={name:$('#gName').value.trim(),opts,multi:$('#gMulti').checked,req:$('#gReq').checked};if(!d.name||!opts.length){toast('ใส่ชื่อและตัวเลือกอย่างน้อย 1 อัน');return}
     closeDlg();w(db.doc('modgroups/'+(g.id||uid())).set(d)).then(ok=>ok&&toast('บันทึกแล้ว'))}}
 
+/* ---------- users & roles ---------- */
+const ROLE_TH={owner:'เจ้าของ',admin:'แอดมิน',staff:'พนักงาน'};
+const OWNERS=(window.POS_OWNERS||[]).map(x=>String(x).toLowerCase());
+function renderStaff(){if(role==='staff'||!$('#staffT'))return;
+  const rowsH=OWNERS.map(e=>`<tr><td>${esc(e)}</td><td>เจ้าของ</td><td class="small muted">กำหนดในระบบ</td></tr>`).join('')+
+    staff.filter(x=>!OWNERS.includes(x.id)).sort((a,b)=>a.id.localeCompare(b.id)).map(x=>`<tr><td>${esc(x.id)}</td><td><select data-role="${esc(x.id)}" aria-label="สิทธิ์ของ ${esc(x.id)}"><option value="staff" ${x.role==='staff'?'selected':''}>พนักงาน</option><option value="admin" ${x.role==='admin'?'selected':''}>แอดมิน</option></select></td><td><button class="ghost" data-rm="${esc(x.id)}">ถอนสิทธิ์</button></td></tr>`).join('');
+  $('#staffT').innerHTML=`<thead><tr><th>อีเมล</th><th>สิทธิ์</th><th></th></tr></thead><tbody>${rowsH}</tbody>`}
+$('#staffT').addEventListener('change',e=>{const s=e.target.closest('[data-role]');if(s)w(db.doc('staff/'+s.dataset.role).update({role:s.value})).then(ok=>ok&&toast('เปลี่ยนสิทธิ์แล้ว'))});
+$('#staffT').addEventListener('click',e=>{const b=e.target.closest('[data-rm]');if(!b)return;const id=b.dataset.rm;
+  openDlg(`<h3>ถอนสิทธิ์ ${esc(id)}?</h3><p class="muted" style="margin:0">บัญชีนี้จะเข้าข้อมูลร้านไม่ได้อีก (เพิ่มกลับได้ภายหลัง)</p><div class="row"><button class="ghost" id="rmNo">ยกเลิก</button><button class="pri" id="rmYes">ถอนสิทธิ์</button></div>`);
+  $('#rmNo').onclick=closeDlg;$('#rmYes').onclick=()=>{closeDlg();w(db.doc('staff/'+id).delete()).then(ok=>ok&&toast('ถอนสิทธิ์แล้ว'))}});
+let AUTH2=null;
+$('#staffForm').addEventListener('submit',async e=>{e.preventDefault();const f=e.target;const em=f.e.value.trim().toLowerCase(),pw=f.p.value,r=f.r.value;
+  if(!em)return;if(OWNERS.includes(em)){toast('อีเมลนี้เป็นเจ้าของอยู่แล้ว');return}
+  const btn=f.querySelector('button');btn.disabled=true;
+  try{
+    if(pw){if(!AUTH2)AUTH2=getAuth(initializeApp(CFG,'staff-creator'));
+      try{await createUserWithEmailAndPassword(AUTH2,em,pw);await signOut(AUTH2)}
+      catch(x){if(x.code!=='auth/email-already-in-use'){toast(x.code==='auth/weak-password'?'รหัสผ่านต้องอย่างน้อย 6 ตัว':x.code==='auth/invalid-email'?'อีเมลไม่ถูกต้อง':'สร้างบัญชีไม่ได้: '+x.code);btn.disabled=false;return}}}
+    if(await w(db.doc('staff/'+em).set({role:r,addedBy:me,ts:Date.now()}))){toast('เพิ่ม '+em+' แล้ว');f.reset()}
+  }finally{btn.disabled=false}});
+
 /* ---------- settings ---------- */
 function fillSettings(){const f=$('#setForm');f.name.value=shop.name||'';f.pp.value=shop.pp||'';f.apps.value=shop.apps||''}
 $('#setForm').addEventListener('submit',e=>{e.preventDefault();const f=e.target;if(!db)return;
@@ -462,6 +495,18 @@ function subSales(){salesUnsub&&salesUnsub();salesUnsub=null;dayUnsub&&dayUnsub(
 function err(e){console.error('[POS] firestore error',e);const c=e&&e.code||'unknown';
   banner(c==='permission-denied'?'บัญชีนี้ไม่มีสิทธิ์เข้าข้อมูลร้าน (permission-denied) — ตรวจอีเมลใน Firestore Rules':'เชื่อมต่อข้อมูลไม่ได้ ('+c+') — ข้อมูลที่เห็นอาจไม่อัปเดต');$('#dot').className='dot off'}
 let online=false;function markOnline(meta){if(online||!meta||meta.fromCache)return;online=true;clearTimeout(window.__posTimer);banner('');$('#dot').className='dot on'}
+function applyRole(r){role=r;document.body.classList.toggle('staff',r==='staff');$('#myRole').textContent=ROLE_TH[r]||'-';route()}
+function noAccess(){banner('บัญชี '+me+' ยังไม่ได้รับสิทธิ์เข้าระบบร้าน — ให้เจ้าของร้านเพิ่มในหน้า ตั้งค่า > ผู้ใช้และสิทธิ์');$('#dot').className='dot off';
+  openDlg(`<h3>ยังไม่ได้รับสิทธิ์</h3><p style="margin:0">บัญชี <b>${esc(me)}</b> ยังไม่ได้ถูกเพิ่มเป็นผู้ใช้ของร้าน</p><p class="muted small" style="margin:0">ให้เจ้าของร้านหรือแอดมินเพิ่มอีเมลนี้ในหน้า ตั้งค่า > ผู้ใช้และสิทธิ์</p><button class="ghost" id="naOut">ออกจากระบบ</button>`);
+  $('#naOut').onclick=()=>signOut(AUTH).then(()=>location.reload())}
+async function startRole(){
+  if(OWNERS.includes(me)){applyRole('owner');boot();db.collection('staff').onSnapshot(s=>{staff=rows(s);renderStaff()},err);return}
+  let started=false;
+  FDB.doc('staff/'+me).onSnapshot(s=>{
+    if(!s.exists){if(!s.metadata.fromCache){if(started)location.reload();else noAccess()}return}
+    const r=s.data().role==='admin'?'admin':'staff';applyRole(r);
+    if(!started){started=true;closeDlg();boot();if(r==='admin')db.collection('staff').onSnapshot(x=>{staff=rows(x);renderStaff()},()=>{})}
+  },e=>{if(e&&e.code==='permission-denied')noAccess();else err(e)})}
 async function boot(){
   if(boot.done)return;boot.done=true;
   document.querySelector('#otype button').classList.add('cur');renderRef();renderCart();$('#sDate').value=today;route();
@@ -479,7 +524,7 @@ $('#modal').addEventListener('click',e=>{if(!AUTH||AUTH.currentUser)return;e.sto
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&AUTH&&!AUTH.currentUser)e.stopImmediatePropagation()},true);
 $('#btnLogout').onclick=()=>{if(AUTH)signOut(AUTH).then(()=>location.reload())};
 if(!configured){banner('ยังไม่ได้ตั้งค่า Firebase — ใส่ค่าในไฟล์ firebase-config.js ตามคู่มือ README');$('#dot').className='dot off';document.querySelector('#otype button').classList.add('cur');renderRef();renderCart();route();renderGrid()}
-else onAuthStateChanged(AUTH,u=>{if(u){closeDlg();$('#who').textContent=u.email||'';boot()}else{route();showLogin()}});
+else onAuthStateChanged(AUTH,u=>{if(u){closeDlg();me=String(u.email||'').toLowerCase();$('#who').textContent=me;db=FDB;startRole()}else{route();showLogin()}});
 }
 </script>
 </body>

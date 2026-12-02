@@ -1,14 +1,24 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // เฉพาะอีเมลในรายการนี้เท่านั้นที่อ่าน/เขียนข้อมูลร้านได้
-    // แก้เป็นอีเมลบัญชีร้านที่สร้างใน Authentication (เพิ่มได้หลายอีเมล)
-    function isShop() {
-      return request.auth != null
-        && request.auth.token.email in ['shop@example.com'];
-    }
-    match /{document=**} {
-      allow read, write: if isShop();
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.token.email.lower(); }
+    // เจ้าของร้าน: แก้รายการนี้ให้ตรงกับ POS_OWNERS ใน firebase-config.js
+    function isOwner() { return signedIn() && me() in ['kunpojgct@gmail.com']; }
+    function staffPath() { return /databases/$(database)/documents/staff/$(me()); }
+    function isMember() { return isOwner() || (signedIn() && exists(staffPath())); }
+    function isAdmin() { return isOwner() || (signedIn() && exists(staffPath()) && get(staffPath()).data.role == 'admin'); }
+
+    // ผู้ใช้และสิทธิ์: ทุกคนในร้านอ่านได้ (แอปใช้เช็คสิทธิ์ตัวเอง) เฉพาะเจ้าของ/แอดมินแก้ได้
+    match /staff/{email} { allow read: if isMember(); allow write: if isAdmin(); }
+    // ตั้งค่าร้าน เมนู ชุดตัวเลือก: พนักงานอ่านได้ แก้ได้เฉพาะเจ้าของ/แอดมิน
+    match /config/{d} { allow read: if isMember(); allow write: if isAdmin(); }
+    match /menu/{d} { allow read: if isMember(); allow write: if isAdmin(); }
+    match /modgroups/{d} { allow read: if isMember(); allow write: if isAdmin(); }
+    // ยอดขายรายวันและบิล: ทุกคนในร้านขาย/อัปเดตสถานะ/รับเงิน/ยกเลิกได้ ลบบิลได้เฉพาะเจ้าของ/แอดมิน
+    match /days/{day} {
+      allow read, write: if isMember();
+      match /orders/{o} { allow read, create, update: if isMember(); allow delete: if isAdmin(); }
     }
   }
 }

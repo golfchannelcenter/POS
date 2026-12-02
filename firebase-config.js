@@ -8,3 +8,6 @@ window.FIREBASE_CONFIG = {
   messagingSenderId: "595696906273",
   appId: "1:595696906273:web:0c509765556e9b1fcfb360"
 };
+
+// อีเมลเจ้าของร้าน (สิทธิ์สูงสุด ถอนไม่ได้จากในแอป) — ต้องตรงกับรายการ isOwner() ใน firestore.rules
+window.POS_OWNERS = ["kunpojgct@gmail.com"];
