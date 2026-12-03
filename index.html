@@ -235,7 +235,7 @@ body.staff .adm{display:none!important}
 <script src="firebase-config.js"></script>
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,doc,collection,setDoc,updateDoc,deleteDoc,onSnapshot,increment} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,doc,collection,setDoc,updateDoc,deleteDoc,onSnapshot,increment,runTransaction} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,createUserWithEmailAndPassword} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 {
 const CFG=window.FIREBASE_CONFIG||{};
@@ -247,6 +247,7 @@ if(configured){const fapp=initializeApp(CFG);
   AUTH=getAuth(fapp)}
 const wrapDoc=s=>({id:s.id,exists:s.exists(),data:()=>s.data(),metadata:s.metadata});
 const INC=n=>increment(n);
+async function TX(p,fn){const ref=doc(F,p);return runTransaction(F,async t=>{const s=await t.get(ref);const u=fn(s.exists()?s.data():null);if(u)t.update(ref,u)})}
 const FDB={
   doc:p=>({set:d=>setDoc(doc(F,p),d),update:d=>updateDoc(doc(F,p),d),delete:()=>deleteDoc(doc(F,p)),
     onSnapshot:(n,e)=>onSnapshot(doc(F,p),{includeMetadataChanges:true},s=>n(wrapDoc(s)),e)}),
@@ -335,7 +336,7 @@ $('#btnClear').onclick=()=>{cart=[];$('#disc').value=0;renderCart()};
 function validRef(){if(otype==='bay'&&!String(ref).trim()){toast('กรุณาใส่เลขเบย์');$('#refIn')&&$('#refIn').focus();return false}return true}
 function buildOrder(){const used=todayOrders.map(o=>+o.no||0);return{no:(used.length?Math.max(...used):0)+1,ts:Date.now(),time:hm(),date:today,type:otype,ref:String(ref).trim(),
   app:otype==='delivery'?app:'',appRef:otype==='delivery'?String(appRef).trim():'',
-  use:useOfCart(),items:cart.map(l=>({mid:l.mid,name:l.name,unit:lineUnit(l),qty:l.qty,opts:l.opts.map(o=>o.n),note:l.note})),
+  use:(()=>{const u=useOfCart();return u})(),cogs:useCost(useOfCart()),items:cart.map(l=>({mid:l.mid,name:l.name,unit:lineUnit(l),qty:l.qty,opts:l.opts.map(o=>o.n),note:l.note})),
   sub:sub(),disc:+$('#disc').value||0,total:grand(),by:me,paid:false,method:'',recv:0,change:0,status:'new',cancel:null}}
 function applyUse(use,sign){for(const [id,q] of Object.entries(use||{}))if(stock[id]&&q)w(db.doc('stock/'+id).update({qty:INC(sign*q)}))}
 function orderUse(o){if(o.use)return o.use;const u={};for(const i of o.items||[]){const st=stock[i.mid];if(i.mid&&st&&st.track!==false)u[i.mid]=(u[i.mid]||0)+(+i.qty||0)}return u}
@@ -387,7 +388,8 @@ function agg(list,keyFn){const m={};for(const o of list){const k=keyFn(o);m[k]=(
 function bars(rows){const mx=Math.max(1,...rows.map(r=>r[1]));return rows.length?rows.map(([k,v])=>`<div class="bar"><span>${esc(k)}</span><i style="width:${(v/mx*100).toFixed(1)}%"></i><span class="num">${baht(v)}</span></div>`).join(''):'<p class="muted">ยังไม่มีข้อมูล</p>'}
 function renderSales(){const list=salesOrders;const live=list.filter(o=>!o.cancel);const paid=live.filter(o=>o.paid);const unpaid=live.filter(o=>!o.paid);
   const tot=paid.reduce((s,o)=>s+(+o.total||0),0);
-  $('#kpis').innerHTML=[['ยอดขาย (จ่ายแล้ว)',baht(tot)],['จำนวนบิล',paid.length],['เฉลี่ยต่อบิล',baht(paid.length?tot/paid.length:0)],['ค้างจ่าย',`${unpaid.length} บิล · ${baht(unpaid.reduce((s,o)=>s+(+o.total||0),0))}`],['ยกเลิก',list.length-live.length+' บิล']].map(([k,v])=>`<div class="card kpi"><span class="small muted">${k}</span><b>${v}</b></div>`).join('');
+  const withC=paid.filter(o=>o.cogs!=null),cg=withC.reduce((s2,o)=>s2+(+o.cogs||0),0),rv=withC.reduce((s2,o)=>s2+(+o.total||0),0);
+  $('#kpis').innerHTML=[['ยอดขาย (จ่ายแล้ว)',baht(tot)],...(role!=='staff'&&withC.length&&cg?[['ต้นทุน FIFO / กำไรขั้นต้น',`${baht(cg)} / ${baht(rv-cg)} (${rv?Math.round((rv-cg)/rv*100):0}%)`]]:[]),['จำนวนบิล',paid.length],['เฉลี่ยต่อบิล',baht(paid.length?tot/paid.length:0)],['ค้างจ่าย',`${unpaid.length} บิล · ${baht(unpaid.reduce((s,o)=>s+(+o.total||0),0))}`],['ยกเลิก',list.length-live.length+' บิล']].map(([k,v])=>`<div class="card kpi"><span class="small muted">${k}</span><b>${v}</b></div>`).join('');
   $('#byPay').innerHTML=bars(agg(paid,o=>PAYS[o.method]||o.method||'-'));
   $('#byCh').innerHTML=bars(agg(paid,o=>o.type==='delivery'?(o.app||'เดลิเวอรี'):TYPES[o.type]||o.type));
   const it={};for(const o of paid)for(const i of o.items||[]){const k=i.name;it[k]=it[k]||{q:0,v:0};it[k].q+=+i.qty||0;it[k].v+=(+i.unit||0)*(+i.qty||0)}
@@ -492,11 +494,23 @@ const TYPE_TH={product:'สินค้า',ingredient:'วัตถุดิบ
 const MOVE_TH={receive:'รับเข้า',waste:'ของเสีย',count:'นับสต็อก',produce:'ผลิต'};
 const UNITS=['ชิ้น','g','ml','ใบ','ซอง','ช็อต'];
 const r2=n=>Math.round((+n||0)*100)/100;
+const r4=n=>Math.round((+n||0)*10000)/10000;
+/* FIFO: qty is the truth; what remains is the NEWEST lots that cover qty. Consumption takes the oldest remaining first. */
+function layersOf(d){const qty=Math.max(0,+(d&&d.qty)||0);const lots=[...((d&&d.lots)||[])].filter(l=>+l.q>0).sort((a,b)=>(a.ts||0)-(b.ts||0));
+  const out=[];let need=qty;for(let i=lots.length-1;i>=0&&need>0;i--){const q=Math.min(+lots[i].q,need);out.unshift({q:r4(q),c:+lots[i].c||0,ts:lots[i].ts||0});need-=q}
+  if(need>1e-9)out.unshift({q:r4(need),c:+(d&&d.cost)||0,ts:0});return out}
+function fifoCost(d,n){if(!d||!(n>0))return 0;const L=layersOf(d);let left=n,t=0;for(const l of L){const q=Math.min(l.q,left);t+=q*l.c;left-=q;if(left<=1e-9)break}
+  if(left>1e-9){const last=L.length?L[L.length-1].c:(+d.cost||0);t+=left*last}return t}
+const unitCost=d=>{const L=layersOf(d);return L.length?L[0].c:(+(d&&d.cost)||0)};
+const stockValue=d=>layersOf(d).reduce((t,l)=>t+l.q*l.c,0);
+function useCost(use){let t=0;for(const [id,q] of Object.entries(use||{})){const d=stock[id];if(!d)continue;t+=q>0?fifoCost(d,q):q*unitCost(d)}return r2(t)}
+function addLotTx(id,q,c,extra){return TX('stock/'+id,d=>{if(!d)return null;const keep=layersOf(d).map(l=>({q:l.q,c:r4(l.c),ts:l.ts||0}));
+  const lots=c!=null?[...keep,{q:r4(q),c:r4(c),ts:Date.now()}]:keep;return {...(extra||{}),lots,qty:r4((+d.qty||0)+q)}})}
 function items(){return Object.entries(stock).filter(([,v])=>v.track!==false).map(([id,v])=>({id,...v,type:v.type||'product',unit:v.unit||'ชิ้น',name:v.name||(menu.find(m=>m.id===id)||{}).name||id,buySize:+v.buySize||1,buyUnit:v.buyUnit||v.unit||'ชิ้น'}))
   .sort((a,b)=>(a.type>b.type?-1:a.type<b.type?1:0)||String(a.name).localeCompare(b.name,'th'))}
 const itemOf=id=>items().find(x=>x.id===id);
 function recipeOf(m){if(!m)return[];if(Array.isArray(m.recipe))return m.recipe.filter(l=>l&&l.sid);const st=stock[m.id];return st&&st.track!==false?[{sid:m.id,q:1}]:[]}
-const costOf=r=>r2((r||[]).reduce((t,l)=>t+(+l.q||0)*(+(stock[l.sid]||{}).cost||0),0));
+const costOf=r=>{const u={};for(const l of r||[])if(l.sid)u[l.sid]=(u[l.sid]||0)+(+l.q||0);return useCost(u)};
 function prodLeft(m){let left=null;for(const l of recipeOf(m)){const st=stock[l.sid];if(!st||st.track===false||(st.type||'product')!=='product'||!(+l.q>0))continue;const n=Math.floor((+st.qty||0)/l.q);left=left===null?n:Math.min(left,n)}return left}
 function useOfCart(){const u={};const add=(r,k)=>{for(const l of r||[])if(l.sid&&+l.q)u[l.sid]=r2((u[l.sid]||0)+l.q*k)};
   for(const l of cart){add(recipeOf(menu.find(m=>m.id===l.mid)),l.qty);for(const o of l.opts)add(o.r,l.qty)}for(const k of Object.keys(u))if(!u[k])delete u[k];return u}
@@ -508,10 +522,10 @@ function recipeEditor(id,lines,allowNeg){const box=$('#'+id);if(!box)return;cons
 function readRecipe(id){return [...document.querySelectorAll('#'+id+' .rcpRow')].map(r=>({sid:r.querySelector('.rS').value,q:r2(r.querySelector('.rQ').value)})).filter(l=>l.sid&&l.q)}
 function renderStock(){const list=items();const low=list.filter(x=>(+x.qty||0)<=(+x.min||0)&&(+x.min||0)>0||(x.type==='product'&&(+x.qty||0)<=0));$('#lowDot').hidden=!low.length;
   if(!$('#stockT'))return;const adm=role!=='staff';
-  $('#stockT').innerHTML=`<thead><tr><th>รายการ</th><th>ประเภท</th><th class="n">คงเหลือ</th><th class="n">จุดสั่งซื้อ</th><th>สถานะ</th><th class="n">ทุน/หน่วย</th><th></th></tr></thead><tbody>`+(list.map(x=>{const q=r2(x.qty),mn=+x.min||0;
-    return `<tr><td><b>${esc(x.name)}</b>${x.bom&&x.bom.length?' <span class="small muted">· ผลิตเอง</span>':''}</td><td>${TYPE_TH[x.type]||x.type}</td><td class="n"><b>${q}</b> ${esc(x.unit)}</td><td class="n">${mn||'-'}</td>
-    <td>${q<=0?'<span class="badge out">หมด</span>':mn&&q<=mn?'<span class="badge low">ใกล้หมด</span>':'<span class="badge ok">พอ</span>'}</td><td class="n">${+x.cost?baht(x.cost)+'/'+esc(x.unit):'-'}</td>
-    <td style="white-space:nowrap">${x.bom&&x.bom.length?`<button class="ghost" data-prod="${esc(x.id)}">ผลิต</button> `:''}${adm?`<button class="ghost" data-sedit="${esc(x.id)}">แก้ไข</button>`:''}</td></tr>`}).join('')||`<tr><td colspan="7" class="muted">ยังไม่มีสินค้า/วัตถุดิบ${adm?' — กด "+ เพิ่มสินค้า/วัตถุดิบ"':' — ให้เจ้าของ/แอดมินเพิ่ม'}</td></tr>`)+'</tbody>';
+  $('#stockT').innerHTML=`<thead><tr><th>รายการ</th><th>ประเภท</th><th class="n">คงเหลือ</th><th class="n">จุดสั่งซื้อ</th><th>สถานะ</th><th class="n">ทุน FIFO/หน่วย</th><th class="n">มูลค่าคงเหลือ</th><th></th></tr></thead><tbody>`+(list.map(x=>{const q=r2(x.qty),mn=+x.min||0;
+    return `<tr><td><b>${esc(x.name)}</b>${x.bom&&x.bom.length?' <span class="small muted">· ผลิตเอง</span>':''}${(()=>{const L=layersOf(x).filter(l=>l.ts);return L.length>1?`<div class="small muted">ล็อต: ${esc(L.map(l=>`${r2(l.q)} @${r4(l.c)}`).join(' → '))}</div>`:''})()}</td><td>${TYPE_TH[x.type]||x.type}</td><td class="n"><b>${q}</b> ${esc(x.unit)}</td><td class="n">${mn||'-'}</td>
+    <td>${q<=0?'<span class="badge out">หมด</span>':mn&&q<=mn?'<span class="badge low">ใกล้หมด</span>':'<span class="badge ok">พอ</span>'}</td><td class="n">${unitCost(x)?`฿${r4(unitCost(x))}/${esc(x.unit)}`:'-'}</td><td class="n">${stockValue(x)?baht(stockValue(x)):'-'}</td>
+    <td style="white-space:nowrap">${x.bom&&x.bom.length?`<button class="ghost" data-prod="${esc(x.id)}">ผลิต</button> `:''}${adm?`<button class="ghost" data-sedit="${esc(x.id)}">แก้ไข</button>`:''}</td></tr>`}).join('')||`<tr><td colspan="8" class="muted">ยังไม่มีสินค้า/วัตถุดิบ${adm?' — กด "+ เพิ่มสินค้า/วัตถุดิบ"':' — ให้เจ้าของ/แอดมินเพิ่ม'}</td></tr>`)+'</tbody>';
   renderMoves()}
 function renderMoves(){if(!$('#moveT'))return;const list=[...moves].sort((a,b)=>b.ts-a.ts);const fm=(i,sign)=>`${i.name} ${sign}${r2(Math.abs(i.qty))}${i.unit?' '+i.unit:''}`;
   $('#moveT').innerHTML=`<thead><tr><th>เวลา</th><th>ประเภท</th><th>รายการ</th><th>ผู้ทำ</th><th>หมายเหตุ</th></tr></thead><tbody>`+(list.map(m=>`<tr><td>${esc(hm(m.ts))}</td><td>${esc(MOVE_TH[m.type]||m.type)}</td>
@@ -557,9 +571,9 @@ $('#btnRecv').onclick=()=>{if(!needItems())return;const its=items();
   $('#rLines').addEventListener('input',sync);$('#rLines').addEventListener('change',sync);$('#rLines').addEventListener('click',e=>{const b=e.target.closest('.rDel');if(b&&document.querySelectorAll('#rLines .lineRow').length>1){b.closest('.lineRow').remove();sync()}});
   $('#rNo').onclick=closeDlg;
   $('#rYes').onclick=async()=>{const sup=$('#rSup').value.trim(),note=$('#rNote').value.trim();
-    const ls=[...document.querySelectorAll('#rLines .lineRow')].map(r=>{const x=itemOf(r.querySelector('.rItem').value);const n=+r.querySelector('.rQty').value||0,c=+r.querySelector('.rCost').value||0;return x&&n>0?{id:x.id,name:x.name,unit:x.unit,buy:n,buyUnit:x.buyUnit,qty:r2(n*x.buySize),cost:c?r2(c/x.buySize):0,price:c}:null}).filter(Boolean);
+    const ls=[...document.querySelectorAll('#rLines .lineRow')].map(r=>{const x=itemOf(r.querySelector('.rItem').value);const n=+r.querySelector('.rQty').value||0,c=+r.querySelector('.rCost').value||0;return x&&n>0?{id:x.id,name:x.name,unit:x.unit,buy:n,buyUnit:x.buyUnit,qty:r4(n*x.buySize),cost:c?r4(c/x.buySize):0,price:c}:null}).filter(Boolean);
     if(!ls.length){toast('ใส่จำนวนอย่างน้อย 1 รายการ');return}const total=sync();closeDlg();
-    for(const i of ls){const up={qty:INC(i.qty)};if(i.cost)up.cost=i.cost;if(sup)up.supplier=sup;await w(db.doc('stock/'+i.id).update(up))}
+    for(const i of ls){const ex={};if(i.cost)ex.cost=i.cost;if(sup)ex.supplier=sup;const c=i.cost||unitCost(stock[i.id]);if(!(await w(addLotTx(i.id,i.qty,c,ex)))){toast('รับของต้องต่อเน็ต ลองใหม่อีกครั้ง');return}}
     if(await logMove('receive',ls,{supplier:sup,note,total}))toast('รับของเข้าแล้ว')}};
 $('#btnProd').onclick=()=>{const p=items().filter(x=>x.bom&&x.bom.length);if(!p.length){toast(role==='staff'?'ยังไม่มีรายการที่ตั้งสูตรผลิต':'ตั้งสูตรผลิตก่อน: แก้ไขรายการ > ผลิตเอง');return}prodDialog(p[0].id)};
 function prodDialog(id){const p=items().filter(x=>x.bom&&x.bom.length);const show=sel=>{const x=itemOf(sel);const n=+($('#pN')&&$('#pN').value)||1;
@@ -571,9 +585,9 @@ function prodDialog(id){const p=items().filter(x=>x.bom&&x.bom.length);const sho
     $('#pNo').onclick=closeDlg;
     $('#pYes').onclick=async()=>{const k=+$('#pN').value||0;if(k<=0){toast('ใส่จำนวนล็อต');return}const note=$('#pNote').value.trim();closeDlg();
       const used=x.bom.map(l=>{const y=itemOf(l.sid);return y?{id:y.id,name:y.name,unit:y.unit,qty:r2(l.q*k)}:null}).filter(Boolean);const made=r2((+x.yield||1)*k);
-      const cost=made?r2(used.reduce((t,u)=>t+u.qty*(+(stock[u.id]||{}).cost||0),0)/made):0;
+      const cost=made?r4(used.reduce((t,u)=>t+fifoCost(stock[u.id],u.qty),0)/made):0;
       for(const u of used)await w(db.doc('stock/'+u.id).update({qty:INC(-u.qty)}));
-      const up={qty:INC(made)};if(cost)up.cost=cost;await w(db.doc('stock/'+x.id).update(up));
+      if(!(await w(addLotTx(x.id,made,cost,cost?{cost}:{})))){toast('ผลิตต้องต่อเน็ต ลองใหม่อีกครั้ง');return}
       if(await logMove('produce',[{id:x.id,name:x.name,unit:x.unit,qty:made}],{used,note}))toast(`ผลิต ${x.name} +${made} ${x.unit} แล้ว`)}};
   show(id)}
 $('#btnWaste').onclick=()=>{if(!needItems())return;
@@ -590,7 +604,7 @@ $('#btnCount').onclick=()=>{if(!needItems())return;const list=items();
   $('#cNo').onclick=closeDlg;
   $('#cYes').onclick=async()=>{const its=[];for(const inp of document.querySelectorAll('#dlg [data-cnt]')){if(inp.value==='')continue;const x=list.find(y=>y.id===inp.dataset.cnt);const after=Math.max(0,r2(inp.value)),before=r2(x.qty);if(after!==before)its.push({id:x.id,name:x.name,unit:x.unit,before,after,qty:r2(after-before)})}
     closeDlg();if(!its.length){toast('ไม่มีรายการที่เปลี่ยน');return}
-    for(const i of its)await w(db.doc('stock/'+i.id).update({qty:i.after,counted:Date.now()}));
+    for(const i of its){if(i.qty>0)await w(addLotTx(i.id,i.qty,unitCost(stock[i.id]),{counted:Date.now()}));else await w(db.doc('stock/'+i.id).update({qty:i.after,counted:Date.now()}))}
     if(await logMove('count',its,{}))toast('บันทึกผลนับแล้ว')}};
 
 /* ---------- users & roles ---------- */
