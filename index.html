@@ -244,7 +244,7 @@ body.staff .adm{display:none!important}
     </form>
     <form class="card form adm" style="margin-top:16px" id="qrForm">
       <h3 style="margin:0">เชื่อมระบบ QR เบย์ GCC</h3>
-      <p class="small muted" style="margin:0">ออเดอร์ที่ลูกค้าสั่งจาก QR ที่เบย์จะเข้ามาที่จอบาร์และตัดสต็อกอัตโนมัติ (เป็นบิลค้างจ่าย เก็บเงินตอนส่ง) · ขอที่อยู่ระบบและกุญแจจากแอดมิน GCC (หน้า Admin → ร้านค้า → เชื่อม POS) · ตั้งชื่อเมนูใน POS ให้ตรงกับเมนูในระบบ QR เพื่อให้ตัดสต็อกถูก</p>
+      <p class="small muted" style="margin:0">ออเดอร์ที่ลูกค้าสั่งจาก QR ที่เบย์จะเข้ามาที่จอบาร์และตัดสต็อกอัตโนมัติ (เป็นบิลค้างจ่าย เก็บเงินตอนส่ง) · ขอที่อยู่ระบบและกุญแจจากแอดมิน GCC (หน้า Admin → ร้านค้า → เชื่อม POS) · <b>เมนูใน POS จะส่งขึ้นหน้าสั่งของลูกค้าอัตโนมัติ</b> (ชื่อ ราคา รูป ของหมด แอลกอฮอล์) ไม่ต้องแก้ 2 ที่ — ชุดตัวเลือก/ท็อปปิ้งยังไม่ขึ้นหน้า QR</p>
       <label>ที่อยู่ระบบ<input name="url" placeholder="https://…" autocomplete="off"></label>
       <label>กุญแจเชื่อม POS<input name="key" placeholder="gccpos_…" autocomplete="off"></label>
       <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="on" style="width:auto"> เปิดรับออเดอร์จาก QR</label>
@@ -486,13 +486,13 @@ setInterval(()=>{if(menu.some(m=>m.alc)&&(!location.hash||location.hash==='#pos'
 let qrCfg={},qrTimer=null,qrBusy=false,qrMiss=new Set();
 const qrStat=t=>{const e=$('#qrStat');if(e)e.textContent=t};
 const normName=x=>String(x||'').trim().toLowerCase().replace(/\s+/g,' ');
-function qrStart(){clearInterval(qrTimer);qrTimer=null;if(qrCfg.on&&qrCfg.url&&qrCfg.key){qrTimer=setInterval(qrPoll,5000);qrPoll()}else qrStat(qrCfg.on?'ใส่ที่อยู่ระบบและกุญแจให้ครบ':'ปิดอยู่')}
+function qrStart(){clearInterval(qrTimer);qrTimer=null;if(qrCfg.on&&qrCfg.url&&qrCfg.key){qrTimer=setInterval(qrPoll,5000);qrPoll();qrMenuKick()}else qrStat(qrCfg.on?'ใส่ที่อยู่ระบบและกุญแจให้ครบ':'ปิดอยู่')}
 async function qrApi(path,opt){const r=await fetch(String(qrCfg.url).replace(/\/+$/,'')+path,{...opt,headers:{'X-POS-Key':qrCfg.key,'Content-Type':'application/json'}});
   if(!r.ok){let m='';try{m=(await r.json()).detail}catch(e){}throw new Error(m||('HTTP '+r.status))}return r.json()}
 function qrPush(id,status){if(!status||!qrCfg.url||!qrCfg.key)return;qrApi(`/api/pos/orders/${id}/status`,{method:'POST',body:JSON.stringify({status,reason:'other'})}).catch(e=>console.warn('qr push',e))}
 const QR2POS={new:'new',accepted:'new',preparing:'making',delivered:'served'},RANK={new:0,making:1,done:2,served:3};
 function qrOrder(q){const items=[],use={},pack={};
-  for(const l of q.lines||[]){const m=menu.find(x=>normName(x.name)===normName(l.name));if(!m)qrMiss.add(l.name);
+  for(const l of q.lines||[]){const m=(l.pos_id&&menu.find(x=>x.id===l.pos_id))||menu.find(x=>normName(x.name)===normName(l.name));if(!m)qrMiss.add(l.name);
     const u1={};if(m)addUse(u1,recipeOf(m),1);
     items.push({mid:m?m.id:null,cost:useCost(u1),name:m?m.name:l.name,unit:+l.price||0,qty:+l.qty||1,opts:[],note:''});
     if(m){addUse(use,recipeOf(m),+l.qty||1);if((m.packTypes||['bay','take','delivery']).includes('bay')){addUse(use,m.pack,+l.qty||1);addUse(pack,m.pack,+l.qty||1)}}}
@@ -501,6 +501,21 @@ function qrOrder(q){const items=[],use={},pack={};
   return{no:(used.length?Math.max(...used):0)+1,ts,time:hm(ts),date:today,type:'bay',ref:String(q.bay_number||''),app:'',appRef:'',
     use,cogs:useCost(use),cogsPack:useCost(pack),items,sub:+q.total||0,disc:0,total:+q.total||0,by:'QR',paid:false,method:'',recv:0,change:0,
     status:QR2POS[q.status]||'new',cancel:null,src:'qr',qrId:q.id,qrNote:[q.phone?'โทร '+q.phone:'',q.note].filter(Boolean).join(' · ')}}
+
+/* ---- menu sync: POS → QR (เมนู ราคา รูป ของหมด แอลกอฮอล์) ---- */
+let qrMenuT=null,qrMenuBusy=false,qrMenuMsg='';
+const strHash=t=>{let h=5381;for(let i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))|0;return (h>>>0).toString(36)+'.'+t.length.toString(36)};
+function qrMenuItems(){return [...menu].sort((a,b)=>catIdx(a.cat)-catIdx(b.cat)||(a.sort||0)-(b.sort||0)||String(a.name).localeCompare(b.name,'th')).map((m,i)=>{const pl=prodLeft(m),img=safeImg(m.img)||'';
+  return{pos_id:m.id,name:String(m.name||'').trim().slice(0,150)||'เมนู',price:Math.max(0,Math.round(+m.price||0)),available:!m.out&&!(pl!==null&&pl<=0),alcohol:!!m.alc,sort:i+1,img_hash:img?strHash(img):'',_img:img}})}
+function qrMenuKick(){if(!qrCfg.on||!qrCfg.url||!qrCfg.key)return;clearTimeout(qrMenuT);qrMenuT=setTimeout(qrMenuSync,3000)}
+async function qrMenuSync(){if(qrMenuBusy||!db||!online||!qrCfg.on||!menu.length)return;const items=qrMenuItems();
+  const sig=strHash(JSON.stringify(items.map(({_img,...x})=>x)))+'|'+qrCfg.key.slice(-6);const lk='pos_qrmenu_'+(SITE||'x');let last='';try{last=localStorage.getItem(lk)||''}catch(e){}
+  if(sig===last)return;qrMenuBusy=true;
+  try{const have={};for(const r of await qrApi('/api/pos/menu'))have[r.pos_id]=r.img_hash;
+    const body={items:items.map(({_img,...x})=>({...x,image:_img&&have[x.pos_id]!==x.img_hash?_img:''}))};
+    const r=await qrApi('/api/pos/menu',{method:'PUT',body:JSON.stringify(body)});try{localStorage.setItem(lk,sig)}catch(e){}
+    qrMenuMsg=`ส่งเมนูขึ้น QR แล้ว ${hm()} (${items.length} รายการ${r.created?` · ใหม่ ${r.created}`:''}${r.removed?` · เอาออก ${r.removed}`:''})`}
+  catch(e){qrMenuMsg='ส่งเมนูขึ้น QR ไม่สำเร็จ: '+(e.message||e)}finally{qrMenuBusy=false}}
 async function qrPoll(){if(qrBusy||!db||!online||!qrCfg.on)return;qrBusy=true;
   try{const list=await qrApi('/api/pos/orders');let n=0;
     for(const q of list){const id='qr_'+q.id,have=todayOrders.find(o=>o.id===id),path=`days/${today}/orders/${id}`;
@@ -508,7 +523,7 @@ async function qrPoll(){if(qrBusy||!db||!online||!qrCfg.on)return;qrBusy=true;
         if(await TXCREATE(path,o)){applyUse(o.use,-1);n++;if(q.status==='new')qrPush(q.id,'accepted')}continue}
       if(q.status==='cancelled'&&!have.cancel){if(await TXPATCH(path,d=>d.cancel?null:{cancel:{reason:'ยกเลิกจากระบบ QR',ts:Date.now(),by:'QR'}}))applyUse(orderUse(have),1);continue}
       const want=QR2POS[q.status];if(want&&!have.cancel&&RANK[want]>RANK[have.status||'new'])await TXPATCH(path,d=>RANK[want]>RANK[d.status||'new']?{status:want}:null)}
-    qrStat(`เชื่อมต่อแล้ว · ตรวจล่าสุด ${hm()}${n?` · ออเดอร์ใหม่ ${n}`:''}${qrMiss.size?` · เมนูที่ไม่พบใน POS (ไม่ตัดสต็อก): ${[...qrMiss].join(', ')}`:''}`)}
+    qrStat(`${qrMenuMsg?qrMenuMsg+' · ':''}เชื่อมต่อแล้ว · ตรวจล่าสุด ${hm()}${n?` · ออเดอร์ใหม่ ${n}`:''}${qrMiss.size?` · เมนูที่ไม่พบใน POS (ไม่ตัดสต็อก): ${[...qrMiss].join(', ')}`:''}`)}
   catch(e){qrStat('เชื่อมต่อไม่ได้: '+(e.message||e))}finally{qrBusy=false}}
 $('#qrForm').addEventListener('submit',e=>{e.preventDefault();const f=e.target;const url=f.url.value.trim(),key=f.key.value.trim();
   if(f.on.checked&&(!/^https:\/\//.test(url)||!key.startsWith('gccpos_'))){toast('ที่อยู่ต้องขึ้นต้นด้วย https:// และกุญแจขึ้นต้นด้วย gccpos_');return}
@@ -927,8 +942,8 @@ async function boot(){
   db.doc('config/shop').onSnapshot(s=>{markOnline(s.metadata);if(s.exists)shop={...shop,...s.data()};$('#shopName').textContent=shop.name;document.title=shop.name;renderRef();if(location.hash==='#settings')fillSettings()},err);
   db.doc('config/cats').onSnapshot(s=>{markOnline(s.metadata);cats=s.exists&&Array.isArray(s.data().list)?s.data().list.map(String):[];renderCats();renderGrid();if(location.hash==='#menu')renderMenuAdmin()},err);
   db.collection('modgroups').onSnapshot(s=>{markOnline(s.metadata);groups=rows(s);if(location.hash==='#menu')renderMenuAdmin()},err);
-  db.collection('menu').onSnapshot(s=>{menu=rows(s);markOnline(s.metadata);renderCats();renderGrid();renderCart();if(location.hash==='#menu')renderMenuAdmin()},err);
-  db.collection('stock').onSnapshot(s=>{stock={};for(const d of s.docs)stock[d.id]=d.data();renderStock();renderGrid()},err);
+  db.collection('menu').onSnapshot(s=>{menu=rows(s);qrMenuKick();markOnline(s.metadata);renderCats();renderGrid();renderCart();if(location.hash==='#menu')renderMenuAdmin()},err);
+  db.collection('stock').onSnapshot(s=>{stock={};for(const d of s.docs)stock[d.id]=d.data();qrMenuKick();renderStock();renderGrid()},err);
   mDate=today;$('#mDate').value=mDate;subMoves();
   subToday();subSales();
   setInterval(()=>{const d=dkey();if(d!==today){if(sDate===today)sDate=d;today=d;$('#sDate').value=sDate;subToday();subSales()}},60000)}
