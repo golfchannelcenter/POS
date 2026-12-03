@@ -15,10 +15,13 @@ service cloud.firestore {
     match /config/{d} { allow read: if isMember(); allow write: if isAdmin(); }
     match /menu/{d} { allow read: if isMember(); allow write: if isAdmin(); }
     match /modgroups/{d} { allow read: if isMember(); allow write: if isAdmin(); }
+    // สต็อก: ทุกคนในร้านอ่าน/อัปเดตได้ (ขายตัดสต็อก รับของ ของเสีย นับสต็อก)
+    match /stock/{d} { allow read, write: if isMember(); }
     // ยอดขายรายวันและบิล: ทุกคนในร้านขาย/อัปเดตสถานะ/รับเงิน/ยกเลิกได้ ลบบิลได้เฉพาะเจ้าของ/แอดมิน
     match /days/{day} {
       allow read, write: if isMember();
       match /orders/{o} { allow read, create, update: if isMember(); allow delete: if isAdmin(); }
+      match /moves/{m} { allow read, create: if isMember(); allow update, delete: if isAdmin(); }
     }
   }
 }

@@ -107,6 +107,10 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .form{display:grid;gap:12px;max-width:560px}
 .form label{display:grid;gap:4px;font-weight:500}
 body.staff .adm{display:none!important}
+.lowdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--acc);margin-left:6px;vertical-align:middle}
+.badge{display:inline-block;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:600}
+.badge.out{background:var(--acc);color:#fff}.badge.low{background:var(--soft);color:var(--acc)}.badge.ok{color:var(--ok)}
+.lineRow{display:grid;grid-template-columns:minmax(0,2fr) 90px 110px 44px;gap:8px;align-items:end}
 @media(max-width:900px){.pos{grid-template-columns:minmax(0,1fr)}.cart{position:static}.lines{max-height:none}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}nav a{padding:8px 10px}}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
@@ -117,7 +121,7 @@ body.staff .adm{display:none!important}
 <header>
   <h1><span class="dot" id="dot" title="สถานะการเชื่อมต่อ"></span><span id="shopName">POS ร้านขนม</span></h1>
   <nav id="nav">
-    <a href="#pos">ขาย</a><a href="#bar">บาร์</a><a href="#sales">ยอดขาย</a><a href="#menu" class="adm">เมนู</a><a href="#settings">ตั้งค่า</a>
+    <a href="#pos">ขาย</a><a href="#bar">บาร์</a><a href="#sales">ยอดขาย</a><a href="#stock">สต็อก<span id="lowDot" class="lowdot" hidden></span></a><a href="#menu" class="adm">เมนู</a><a href="#settings">ตั้งค่า</a>
   </nav>
 </header>
 <div class="banner" id="banner" hidden></div>
@@ -173,6 +177,20 @@ body.staff .adm{display:none!important}
     <div class="card"><h3 style="margin-top:0">บิลทั้งหมด</h3><div class="scroll"><table class="stack" id="billT"></table></div></div>
   </section>
 
+  <section class="view" id="v-stock">
+    <div class="row" style="align-items:center;margin-bottom:12px">
+      <h2 style="margin:0">สต็อกขนม</h2>
+      <button id="btnRecv" class="pri" style="flex:none">+ รับของเข้า</button>
+      <button id="btnWaste" style="flex:none">บันทึกของเสีย</button>
+      <button id="btnCount" style="flex:none">นับสต็อก</button>
+      <button id="btnTrack" class="adm" style="flex:none">เลือกเมนูที่นับสต็อก</button>
+    </div>
+    <p class="small muted" style="margin-top:-6px">ขายแล้วตัดสต็อกเอง ยกเลิกบิลแล้วคืนสต็อก เหลือ 0 เมนูขึ้น "หมด" อัตโนมัติ</p>
+    <div class="card" style="margin-bottom:16px"><div class="scroll"><table class="stack" id="stockT"></table></div></div>
+    <div class="row" style="align-items:end;margin-bottom:12px"><h2 style="margin:0">ประวัติ</h2><label style="flex:none" class="small muted">วันที่ <input type="date" id="mDate" style="max-width:180px"></label></div>
+    <div class="card"><div class="scroll"><table class="stack" id="moveT"></table></div></div>
+  </section>
+
   <section class="view" id="v-menu">
     <div class="row" style="align-items:center;margin-bottom:12px"><h2 style="margin:0">หมวด</h2><button id="btnAddCat" style="flex:none">+ เพิ่มหมวด</button></div>
     <p class="muted small" style="margin-top:-6px">ลำดับตรงนี้คือลำดับแท็บหมวดในหน้าขาย</p>
@@ -214,7 +232,7 @@ body.staff .adm{display:none!important}
 <script src="firebase-config.js"></script>
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,doc,collection,setDoc,updateDoc,deleteDoc,onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,doc,collection,setDoc,updateDoc,deleteDoc,onSnapshot,increment} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,createUserWithEmailAndPassword} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 {
 const CFG=window.FIREBASE_CONFIG||{};
@@ -225,6 +243,7 @@ if(configured){const fapp=initializeApp(CFG);
   catch(e){console.error('firestore cache init failed, using memory',e);F=initializeFirestore(fapp,{experimentalAutoDetectLongPolling:true})}
   AUTH=getAuth(fapp)}
 const wrapDoc=s=>({id:s.id,exists:s.exists(),data:()=>s.data(),metadata:s.metadata});
+const INC=n=>increment(n);
 const FDB={
   doc:p=>({set:d=>setDoc(doc(F,p),d),update:d=>updateDoc(doc(F,p),d),delete:()=>deleteDoc(doc(F,p)),
     onSnapshot:(n,e)=>onSnapshot(doc(F,p),{includeMetadataChanges:true},s=>n(wrapDoc(s)),e)}),
@@ -240,7 +259,7 @@ const TYPES={dine:'ทานที่ร้าน',bay:'เบย์',take:'ก�
 const PAYS={cash:'เงินสด',promptpay:'พร้อมเพย์',transfer:'โอน/อื่นๆ',app:'แอปเก็บเงิน'};
 const STAT={new:'รอทำ',making:'กำลังทำ',done:'เสร็จ รอส่ง',served:'ส่งแล้ว'};
 
-let role='', me='', staff=[], db=null, shop={name:'POS ร้านขนม',pp:'',apps:'Grab, LINE MAN, Robinhood'}, menu=[], groups=[], cats=[], today=dkey(), todayOrders=[], seen=new Set(), firstLoad=true;
+let stock={}, moves=[], mDate='', movesUnsub=null, role='', me='', staff=[], db=null, shop={name:'POS ร้านขนม',pp:'',apps:'Grab, LINE MAN, Robinhood'}, menu=[], groups=[], cats=[], today=dkey(), todayOrders=[], seen=new Set(), firstLoad=true;
 let cart=[], otype='dine', ref='', app='', appRef='', cat='ทั้งหมด';
 let sDate=today, salesOrders=[], salesUnsub=null, dayDoc={}, dayUnsub=null, todayUnsub=null, sound=false, actx=null;
 
@@ -254,10 +273,10 @@ function ask(title,label,cb){openDlg(`<h3>${esc(title)}</h3><label>${esc(label)}
 function w(p){p.catch(e=>toast('บันทึกไม่สำเร็จ: '+(e&&e.code||'ลองใหม่')));return Promise.race([p.then(()=>true,()=>false),new Promise(r=>setTimeout(()=>r(true),1200))])}
 
 /* ---------- routing ---------- */
-function route(){const v=(location.hash||'#pos').slice(1);let ok=['pos','bar','sales','menu','settings'].includes(v)?v:'pos';if(role==='staff'&&ok==='menu')ok='pos';
+function route(){const v=(location.hash||'#pos').slice(1);let ok=['pos','bar','sales','stock','menu','settings'].includes(v)?v:'pos';if(role==='staff'&&ok==='menu')ok='pos';
   document.querySelectorAll('.view').forEach(s=>s.classList.toggle('cur',s.id==='v-'+ok));
   document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('cur',a.getAttribute('href')==='#'+ok));
-  if(ok==='sales')renderSales();if(ok==='bar')renderBar();if(ok==='menu')renderMenuAdmin();if(ok==='settings'){fillSettings();renderStaff()}}
+  if(ok==='sales')renderSales();if(ok==='bar')renderBar();if(ok==='menu')renderMenuAdmin();if(ok==='settings'){fillSettings();renderStaff()}if(ok==='stock')renderStock()}
 addEventListener('hashchange',route);
 
 /* ---------- POS ---------- */
@@ -274,7 +293,7 @@ function renderCats(){const cs=['ทั้งหมด',...catOrder()];if(!cs.in
   $('#cats').innerHTML=cs.map(c=>`<button data-c="${esc(c)}" class="${c===cat?'cur':''}">${esc(c)}</button>`).join('')}
 function renderGrid(){const q=$('#q').value.trim().toLowerCase();
   const list=menu.filter(m=>(cat==='ทั้งหมด'||(m.cat||'อื่นๆ')===cat)&&(!q||String(m.name).toLowerCase().includes(q))).sort((a,b)=>catIdx(a.cat)-catIdx(b.cat)||(a.sort||0)-(b.sort||0)||String(a.name).localeCompare(b.name,'th'));
-  $('#grid').innerHTML=list.length?list.map(m=>`<button class="item ${m.out?'out':''}" data-id="${esc(m.id)}" ${m.out?'disabled':''}>${phOf(m)}<b>${esc(m.name)}</b><span>${baht(priceOf(m))}${m.out?' · หมด':''}</span></button>`).join(''):`<div class="empty">${menu.length?'ไม่พบเมนู':'ยังไม่มีเมนู — เพิ่มได้ที่แท็บ "เมนู"'}</div>`}
+  $('#grid').innerHTML=list.length?list.map(m=>{const st=stock[m.id],so=!!(st&&st.track&&(+st.qty||0)<=0),out=m.out||so;return `<button class="item ${out?'out':''}" data-id="${esc(m.id)}" ${out?'disabled':''}>${phOf(m)}<b>${esc(m.name)}</b><span>${baht(priceOf(m))}${out?' · หมด':st&&st.track?` · เหลือ ${+st.qty||0}`:''}</span></button>`}).join(''):`<div class="empty">${menu.length?'ไม่พบเมนู':'ยังไม่มีเมนู — เพิ่มได้ที่แท็บ "เมนู"'}</div>`}
 $('#cats').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cat=b.dataset.c;renderCats();renderGrid()});
 $('#q').addEventListener('input',renderGrid);
 $('#grid').addEventListener('click',e=>{const b=e.target.closest('.item');if(!b)return;const m=menu.find(x=>x.id===b.dataset.id);if(!m)return;
@@ -313,9 +332,11 @@ $('#btnClear').onclick=()=>{cart=[];$('#disc').value=0;renderCart()};
 function validRef(){if(otype==='bay'&&!String(ref).trim()){toast('กรุณาใส่เลขเบย์');$('#refIn')&&$('#refIn').focus();return false}return true}
 function buildOrder(){const used=todayOrders.map(o=>+o.no||0);return{no:(used.length?Math.max(...used):0)+1,ts:Date.now(),time:hm(),date:today,type:otype,ref:String(ref).trim(),
   app:otype==='delivery'?app:'',appRef:otype==='delivery'?String(appRef).trim():'',
-  items:cart.map(l=>({name:l.name,unit:lineUnit(l),qty:l.qty,opts:l.opts.map(o=>o.n),note:l.note})),
+  items:cart.map(l=>({mid:l.mid,name:l.name,unit:lineUnit(l),qty:l.qty,opts:l.opts.map(o=>o.n),note:l.note})),
   sub:sub(),disc:+$('#disc').value||0,total:grand(),by:me,paid:false,method:'',recv:0,change:0,status:'new',cancel:null}}
-async function saveOrder(o){const id=uid();if(await w(db.doc(`days/${today}/orders/${id}`).set(o))){toast(`ออเดอร์ #${pad(o.no)} ส่งเข้าบาร์แล้ว`);cart=[];ref='';appRef='';$('#disc').value=0;renderRef();renderCart()}}
+function stockDelta(items,sign){const m={};for(const i of items||[]){const st=stock[i.mid];if(i.mid&&st&&st.track)m[i.mid]=(m[i.mid]||0)+sign*(+i.qty||0)}
+  for(const [id,d] of Object.entries(m))w(db.doc('stock/'+id).update({qty:INC(d)}))}
+async function saveOrder(o){const id=uid();if(await w(db.doc(`days/${today}/orders/${id}`).set(o))){stockDelta(o.items,-1);toast(`ออเดอร์ #${pad(o.no)} ส่งเข้าบาร์แล้ว`);cart=[];ref='';appRef='';$('#disc').value=0;renderRef();renderCart()}}
 $('#btnHold').onclick=()=>{if(!validRef())return;saveOrder(buildOrder())};
 $('#btnPay').onclick=()=>{if(!validRef())return;const o=buildOrder();payDialog(o.total,otype==='delivery',(pay)=>{Object.assign(o,pay,{paid:true});saveOrder(o)})};
 
@@ -383,7 +404,7 @@ function renderSales(){const list=salesOrders;const live=list.filter(o=>!o.cance
   $('#cSave').onclick=()=>w(db.doc('days/'+sDate).set({open:+$('#cOpen').value||0,count:$('#cCount').value===''?null:+$('#cCount').value,ts:Date.now()})).then(ok=>ok&&toast('บันทึกแล้ว'))}
 $('#billT').addEventListener('click',e=>{const p=e.target.closest('[data-pay]'),c=e.target.closest('[data-cancel]');
   if(p){const o=salesOrders.find(x=>x.id===p.dataset.pay);if(o)payDialog(+o.total,o.type==='delivery',pay=>w(db.doc(`days/${sDate}/orders/${o.id}`).update({...pay,paid:true})))}
-  if(c)ask('ยกเลิกบิล','เหตุผล',reason=>w(db.doc(`days/${sDate}/orders/${c.dataset.cancel}`).update({cancel:{reason,ts:Date.now(),by:me}})))});
+  if(c)ask('ยกเลิกบิล','เหตุผล',reason=>{const o=salesOrders.find(x=>x.id===c.dataset.cancel);w(db.doc(`days/${sDate}/orders/${c.dataset.cancel}`).update({cancel:{reason,ts:Date.now(),by:me}})).then(ok=>{if(ok&&o&&!o.cancel)stockDelta(o.items,1)})})});
 $('#sDate').addEventListener('change',e=>{sDate=e.target.value||today;subSales()});
 $('#btnCsv').onclick=async()=>{const rows=[['วันที่','เลข','เวลา','ช่องทาง','อ้างอิง','รายการ','ยอดก่อนลด','ส่วนลด','ยอดสุทธิ','ชำระ','สถานะ']];
   for(const o of [...salesOrders].sort((a,b)=>a.ts-b.ts))rows.push([sDate,o.no,o.time,o.type==='delivery'?o.app:TYPES[o.type],o.type==='delivery'?o.appRef:o.ref,(o.items||[]).map(i=>`${i.qty}x ${i.name}${i.opts&&i.opts.length?' ('+i.opts.join('/')+')':''}`).join('; '),o.sub,o.disc,o.total,o.paid?PAYS[o.method]:'ค้างจ่าย',o.cancel?'ยกเลิก: '+o.cancel.reason:'']);
@@ -455,6 +476,67 @@ function grpDialog(g){const isNew=!g;g=g||{name:'',opts:[],multi:false,req:false
     const d={name:$('#gName').value.trim(),opts,multi:$('#gMulti').checked,req:$('#gReq').checked};if(!d.name||!opts.length){toast('ใส่ชื่อและตัวเลือกอย่างน้อย 1 อัน');return}
     closeDlg();w(db.doc('modgroups/'+(g.id||uid())).set(d)).then(ok=>ok&&toast('บันทึกแล้ว'))}}
 
+/* ---------- stock ---------- */
+const tracked=()=>Object.entries(stock).filter(([,v])=>v.track).map(([id,v])=>({id,...v,name:(menu.find(m=>m.id===id)||{}).name||v.name||id})).sort((a,b)=>String(a.name).localeCompare(b.name,'th'));
+const MOVE_TH={receive:'รับเข้า',waste:'ของเสีย',count:'นับสต็อก'};
+function renderStock(){const list=tracked();const low=list.filter(x=>(+x.qty||0)<=(+x.min||0));$('#lowDot').hidden=!low.length;
+  if(!$('#stockT'))return;
+  $('#stockT').innerHTML=`<thead><tr><th>รายการ</th><th class="n">คงเหลือ</th><th class="n">จุดสั่งซื้อ</th><th>สถานะ</th><th class="n">ทุนล่าสุด/ชิ้น</th></tr></thead><tbody>`+(list.map(x=>{const q=+x.qty||0,mn=+x.min||0;
+    return `<tr><td><b>${esc(x.name)}</b></td><td class="n"><b>${q}</b></td><td class="n">${mn}</td><td>${q<=0?'<span class="badge out">หมด</span>':q<=mn?'<span class="badge low">ใกล้หมด</span>':'<span class="badge ok">พอ</span>'}</td><td class="n">${+x.cost?baht(x.cost):'-'}</td></tr>`}).join('')||`<tr><td colspan="5" class="muted">ยังไม่ได้เลือกเมนูที่นับสต็อก${role==='staff'?' — ให้เจ้าของ/แอดมินตั้งค่า':' — กด "เลือกเมนูที่นับสต็อก"'}</td></tr>`)+'</tbody>';
+  renderMoves()}
+function renderMoves(){if(!$('#moveT'))return;const list=[...moves].sort((a,b)=>b.ts-a.ts);
+  $('#moveT').innerHTML=`<thead><tr><th>เวลา</th><th>ประเภท</th><th>รายการ</th><th>ผู้ทำ</th><th>หมายเหตุ</th></tr></thead><tbody>`+(list.map(m=>`<tr><td>${esc(hm(m.ts))}</td><td>${esc(MOVE_TH[m.type]||m.type)}</td>
+    <td class="small">${esc((m.items||[]).map(i=>`${i.name} ${m.type==='count'?`${i.before}→${i.after}`:(m.type==='waste'?'-':'+')+i.qty}${+i.cost?` @${i.cost}`:''}`).join(', '))}${+m.total?` · รวม ${baht(m.total)}`:''}</td>
+    <td class="small">${esc(m.by||'')}</td><td class="small">${esc([m.supplier,m.note].filter(Boolean).join(' · '))}</td></tr>`).join('')||'<tr><td colspan="5" class="muted">ไม่มีรายการในวันนี้</td></tr>')+'</tbody>'}
+function subMoves(){movesUnsub&&movesUnsub();movesUnsub=db.collection(`days/${mDate}/moves`).onSnapshot(s=>{moves=rows(s);renderMoves()},err)}
+$('#mDate').addEventListener('change',e=>{mDate=e.target.value||today;subMoves()});
+function logMove(type,items,extra){const d=today;return w(db.doc(`days/${d}/moves/${uid()}`).set({type,items,ts:Date.now(),by:me,...extra}))}
+function itemOpts(sel){return tracked().map(x=>`<option value="${esc(x.id)}" ${x.id===sel?'selected':''}>${esc(x.name)} (เหลือ ${+x.qty||0})</option>`).join('')}
+function needTracked(){if(!tracked().length){toast(role==='staff'?'ยังไม่มีเมนูที่นับสต็อก ให้เจ้าของ/แอดมินตั้งค่าก่อน':'กด "เลือกเมนูที่นับสต็อก" ก่อน');return false}return true}
+$('#btnRecv').onclick=()=>{if(!needTracked())return;
+  const sups=[...new Set(Object.values(stock).map(v=>v.supplier).filter(Boolean))];
+  const line=()=>`<div class="lineRow"><label class="small">รายการ<select class="rItem">${itemOpts()}</select></label><label class="small">จำนวน<input class="rQty" type="number" inputmode="numeric" min="1" value="1"></label><label class="small">ทุน/ชิ้น (บาท)<input class="rCost" type="number" inputmode="decimal" min="0" placeholder="ไม่ใส่ก็ได้"></label><button type="button" class="ghost rDel" aria-label="ลบบรรทัด">×</button></div>`;
+  openDlg(`<h3>รับของเข้า</h3><label>ซัพพลายเออร์<input id="rSup" list="supList" placeholder="เช่น ร้านขนม A"><datalist id="supList">${sups.map(x=>`<option value="${esc(x)}">`).join('')}</datalist></label>
+    <div id="rLines" style="display:grid;gap:8px">${line()}</div><button type="button" class="ghost" id="rAdd">+ เพิ่มรายการ</button>
+    <label>หมายเหตุ<input id="rNote" placeholder="เช่น เลขบิล"></label><div class="total small"><span>รวม</span><span class="num" id="rTot">฿0</span></div>
+    <div class="row"><button class="ghost" id="rNo">ยกเลิก</button><button class="pri" id="rYes">บันทึกรับของ</button></div>`);
+  const tot=()=>{let t=0;document.querySelectorAll('#rLines .lineRow').forEach(r=>t+=(+r.querySelector('.rQty').value||0)*(+r.querySelector('.rCost').value||0));$('#rTot').textContent=baht(t);return t};
+  $('#rAdd').onclick=()=>{$('#rLines').insertAdjacentHTML('beforeend',line())};
+  $('#rLines').addEventListener('input',tot);$('#rLines').addEventListener('click',e=>{const b=e.target.closest('.rDel');if(b&&document.querySelectorAll('#rLines .lineRow').length>1){b.closest('.lineRow').remove();tot()}});
+  $('#rNo').onclick=closeDlg;
+  $('#rYes').onclick=async()=>{const sup=$('#rSup').value.trim(),note=$('#rNote').value.trim();
+    const items=[...document.querySelectorAll('#rLines .lineRow')].map(r=>({id:r.querySelector('.rItem').value,qty:Math.round(+r.querySelector('.rQty').value||0),cost:+r.querySelector('.rCost').value||0})).filter(i=>i.id&&i.qty>0);
+    if(!items.length){toast('ใส่จำนวนอย่างน้อย 1 รายการ');return}
+    const total=tot();closeDlg();
+    for(const i of items){i.name=(tracked().find(x=>x.id===i.id)||{}).name||i.id;const up={qty:INC(i.qty)};if(i.cost)up.cost=i.cost;if(sup)up.supplier=sup;await w(db.doc('stock/'+i.id).update(up))}
+    if(await logMove('receive',items,{supplier:sup,note,total}))toast('รับของเข้าแล้ว')}};
+$('#btnWaste').onclick=()=>{if(!needTracked())return;
+  openDlg(`<h3>บันทึกของเสีย</h3><label>รายการ<select id="wItem">${itemOpts()}</select></label><label>จำนวน<input id="wQty" type="number" inputmode="numeric" min="1" value="1"></label>
+    <label>เหตุผล<select id="wWhy"><option>หมดอายุ</option><option>เสียหาย/ตกหล่น</option><option>ทำผิด</option><option>ชิม/แจกฟรี</option><option>อื่นๆ</option></select></label><label>หมายเหตุ<input id="wNote"></label>
+    <div class="row"><button class="ghost" id="wNo">ยกเลิก</button><button class="pri" id="wYes">บันทึก</button></div>`);
+  $('#wNo').onclick=closeDlg;
+  $('#wYes').onclick=async()=>{const id=$('#wItem').value,q=Math.round(+$('#wQty').value||0);if(q<=0){toast('ใส่จำนวน');return}
+    const name=(tracked().find(x=>x.id===id)||{}).name||id;closeDlg();
+    if(await w(db.doc('stock/'+id).update({qty:INC(-q)})))logMove('waste',[{id,name,qty:q}],{note:[$('#wWhy').value,$('#wNote').value.trim()].filter(Boolean).join(' · ')}).then(ok=>ok&&toast('บันทึกของเสียแล้ว'))}};
+$('#btnCount').onclick=()=>{if(!needTracked())return;const list=tracked();
+  openDlg(`<h3>นับสต็อก</h3><p class="small muted" style="margin:0">ใส่จำนวนที่นับได้จริง ช่องที่ไม่แก้จะไม่ถูกเปลี่ยน</p>
+    <div style="display:grid;gap:8px">${list.map(x=>`<label class="row" style="align-items:center"><span>${esc(x.name)} <span class="muted small">(ระบบ ${+x.qty||0})</span></span><input type="number" inputmode="numeric" min="0" data-cnt="${esc(x.id)}" placeholder="${+x.qty||0}" style="max-width:110px"></label>`).join('')}</div>
+    <div class="row"><button class="ghost" id="cNo">ยกเลิก</button><button class="pri" id="cYes">บันทึกผลนับ</button></div>`);
+  $('#cNo').onclick=closeDlg;
+  $('#cYes').onclick=async()=>{const items=[];for(const inp of document.querySelectorAll('#dlg [data-cnt]')){if(inp.value==='')continue;const x=list.find(y=>y.id===inp.dataset.cnt);const after=Math.max(0,Math.round(+inp.value));const before=+x.qty||0;if(after!==before)items.push({id:x.id,name:x.name,before,after,qty:after-before})}
+    closeDlg();if(!items.length){toast('ไม่มีรายการที่เปลี่ยน');return}
+    for(const i of items)await w(db.doc('stock/'+i.id).update({qty:i.after,counted:Date.now()}));
+    if(await logMove('count',items,{}))toast('บันทึกผลนับแล้ว')}};
+$('#btnTrack').onclick=()=>{const list=[...menu].sort((a,b)=>catIdx(a.cat)-catIdx(b.cat)||String(a.name).localeCompare(b.name,'th'));
+  openDlg(`<h3>เลือกเมนูที่นับสต็อก</h3><p class="small muted" style="margin:0">เหมาะกับของที่ขายเป็นชิ้น เช่น ขนมที่รับจากซัพพลายเออร์</p>
+    <div style="display:grid;gap:8px">${list.map(m=>{const st=stock[m.id]||{};return `<div class="row" style="align-items:center"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-trk="${esc(m.id)}" ${st.track?'checked':''} style="width:auto;min-height:0">${esc(m.name)} <span class="muted small">${esc(m.cat||'')}</span></label><label class="small" style="flex:none">จุดสั่งซื้อ<input type="number" min="0" data-min="${esc(m.id)}" value="${+st.min||0}" style="max-width:90px"></label></div>`}).join('')||'<p class="muted">ยังไม่มีเมนู</p>'}</div>
+    <div class="row"><button class="ghost" id="tNo">ยกเลิก</button><button class="pri" id="tYes">บันทึก</button></div>`);
+  $('#tNo').onclick=closeDlg;
+  $('#tYes').onclick=async()=>{const ops=[];for(const cb of document.querySelectorAll('#dlg [data-trk]')){const id=cb.dataset.trk,st=stock[id],mn=Math.max(0,+document.querySelector(`#dlg [data-min="${CSS.escape(id)}"]`).value||0),name=(menu.find(m=>m.id===id)||{}).name||'';
+      if(cb.checked&&!st)ops.push(db.doc('stock/'+id).set({track:true,qty:0,min:mn,name}));
+      else if(st&&(st.track!==cb.checked||(+st.min||0)!==mn))ops.push(db.doc('stock/'+id).update({track:cb.checked,min:mn,name}))}
+    closeDlg();for(const p of ops)await w(p);toast('บันทึกแล้ว — สินค้าใหม่เริ่มที่ 0 ชิ้น กด "รับของเข้า" หรือ "นับสต็อก" เพื่อใส่จำนวน')}};
+
 /* ---------- users & roles ---------- */
 const ROLE_TH={owner:'เจ้าของ',admin:'แอดมิน',staff:'พนักงาน'};
 const OWNERS=(window.POS_OWNERS||[]).map(x=>String(x).toLowerCase());
@@ -516,6 +598,8 @@ async function boot(){
   db.doc('config/cats').onSnapshot(s=>{markOnline(s.metadata);cats=s.exists&&Array.isArray(s.data().list)?s.data().list.map(String):[];renderCats();renderGrid();if(location.hash==='#menu')renderMenuAdmin()},err);
   db.collection('modgroups').onSnapshot(s=>{markOnline(s.metadata);groups=rows(s);if(location.hash==='#menu')renderMenuAdmin()},err);
   db.collection('menu').onSnapshot(s=>{menu=rows(s);markOnline(s.metadata);renderCats();renderGrid();renderCart();if(location.hash==='#menu')renderMenuAdmin()},err);
+  db.collection('stock').onSnapshot(s=>{stock={};for(const d of s.docs)stock[d.id]=d.data();renderStock();renderGrid()},err);
+  mDate=today;$('#mDate').value=mDate;subMoves();
   subToday();subSales();
   setInterval(()=>{const d=dkey();if(d!==today){if(sDate===today)sDate=d;today=d;$('#sDate').value=sDate;subToday();subSales()}},60000)}
 function showLogin(msg){openDlg(`<h3>เข้าสู่ระบบร้าน</h3><form id="lgForm" class="form" style="max-width:none"><label>อีเมล<input name="e" type="email" autocomplete="username" required></label><label>รหัสผ่าน<input name="p" type="password" autocomplete="current-password" required></label>${msg?`<p class="small" style="color:var(--acc);margin:0">${esc(msg)}</p>`:''}<button class="pri" type="submit">เข้าสู่ระบบ</button></form>`);
