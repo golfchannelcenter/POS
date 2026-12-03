@@ -932,8 +932,14 @@ async function boot(){
   mDate=today;$('#mDate').value=mDate;subMoves();
   subToday();subSales();
   setInterval(()=>{const d=dkey();if(d!==today){if(sDate===today)sDate=d;today=d;$('#sDate').value=sDate;subToday();subSales()}},60000)}
-function showLogin(msg){openDlg(`<h3>เข้าสู่ระบบร้าน</h3><form id="lgForm" class="form" style="max-width:none"><label>อีเมล<input name="e" type="email" autocomplete="username" required></label><label>รหัสผ่าน<input name="p" type="password" autocomplete="current-password" required></label>${msg?`<p class="small" style="color:var(--acc);margin:0">${esc(msg)}</p>`:''}<button class="pri" type="submit">เข้าสู่ระบบ</button></form>`);
-  $('#lgForm').onsubmit=e=>{e.preventDefault();const f=e.target;signInWithEmailAndPassword(AUTH,f.e.value.trim(),f.p.value).catch(()=>showLogin('อีเมลหรือรหัสผ่านไม่ถูกต้อง'))}}
+function showLogin(msg){openDlg(`<h3>เข้าสู่ระบบร้าน</h3><form id="lgForm" class="form" style="max-width:none"><label>อีเมล<input name="e" type="email" autocomplete="username" required></label><label>รหัสผ่าน<input name="p" type="password" autocomplete="current-password" required></label>${msg?`<p class="small" style="color:var(--acc);margin:0">${esc(msg)}</p>`:''}<button class="pri" type="submit">เข้าสู่ระบบ</button>
+  ${SITES?`<p class="small muted" style="margin:0">ระบบร้าน: <b>${esc(SITE)}</b> · ${Object.keys(SITES).filter(k=>k!==SITE).map(k=>`<a href="?site=${encodeURIComponent(k)}">สลับไป ${esc(k)}</a>`).join(' · ')}</p>`:''}
+  <button type="button" class="ghost small" id="lgOwner">เจ้าของร้าน: ตั้งรหัสผ่านครั้งแรก (ร้านใหม่)</button></form>`);
+  $('#lgForm').onsubmit=e=>{e.preventDefault();const f=e.target;signInWithEmailAndPassword(AUTH,f.e.value.trim(),f.p.value).catch(()=>showLogin('อีเมลหรือรหัสผ่านไม่ถูกต้อง'))};
+  $('#lgOwner').onclick=()=>{const f=$('#lgForm'),em=f.e.value.trim().toLowerCase(),pw=f.p.value;
+    if(!OWNERS.includes(em)){showLogin('ใส่อีเมลเจ้าของร้าน แล้วตั้งรหัสผ่านใหม่ในช่องรหัสผ่าน (อย่างน้อย 6 ตัว)');return}
+    if(pw.length<6){showLogin('รหัสผ่านอย่างน้อย 6 ตัว');return}
+    createUserWithEmailAndPassword(AUTH,em,pw).catch(e=>showLogin(e&&e.code==='auth/email-already-in-use'?'บัญชีเจ้าของมีอยู่แล้ว — ใช้รหัสเดิมเข้าสู่ระบบ':'สร้างบัญชีไม่ได้: '+((e&&e.code)||e)))}}
 $('#modal').addEventListener('click',e=>{if(!AUTH||AUTH.currentUser)return;e.stopImmediatePropagation()},true);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&AUTH&&!AUTH.currentUser)e.stopImmediatePropagation()},true);
 $('#btnLogout').onclick=()=>{if(AUTH)signOut(AUTH).then(()=>location.reload())};
