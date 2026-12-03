@@ -940,7 +940,7 @@ function showLogin(msg){openDlg(`<h3>เข้าสู่ระบบร้า�
     if(!OWNERS.includes(em)){showLogin('ใส่อีเมลเจ้าของร้าน แล้วตั้งรหัสผ่านใหม่ในช่องรหัสผ่าน (อย่างน้อย 6 ตัว)');return}
     if(pw.length<6){showLogin('รหัสผ่านอย่างน้อย 6 ตัว');return}
     createUserWithEmailAndPassword(AUTH,em,pw).catch(e=>showLogin(e&&e.code==='auth/email-already-in-use'?'บัญชีเจ้าของมีอยู่แล้ว — ใช้รหัสเดิมเข้าสู่ระบบ':'สร้างบัญชีไม่ได้: '+((e&&e.code)||e)))}}
-$('#modal').addEventListener('click',e=>{if(!AUTH||AUTH.currentUser)return;e.stopImmediatePropagation()},true);
+$('#modal').addEventListener('click',e=>{if(!AUTH||AUTH.currentUser||e.target.id!=='modal')return;e.stopImmediatePropagation()},true);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&AUTH&&!AUTH.currentUser)e.stopImmediatePropagation()},true);
 $('#btnLogout').onclick=()=>{if(AUTH)signOut(AUTH).then(()=>location.reload())};
 if(!configured){banner('ยังไม่ได้ตั้งค่า Firebase — ใส่ค่าในไฟล์ firebase-config.js ตามคู่มือ README');$('#dot').className='dot off';document.querySelector('#otype button').classList.add('cur');renderRef();renderCart();route();renderGrid()}
