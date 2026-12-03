@@ -675,7 +675,7 @@ function compute(data){const gpOf={};appList().forEach(a=>gpOf[a.name]=a.gp/100)
       if(m.type==='count')for(const i of m.items||[]){const v=(+i.qty||0)*unitCost(stock[i.id]);const V=R.variance[i.name]=R.variance[i.name]||{qty:0,val:0,unit:i.unit||''};V.qty+=+i.qty||0;V.val+=v}}
     if(D.day&&D.day.count!=null){const cashSales=D.orders.filter(o=>!o.cancel&&o.paid&&o.method==='cash').reduce((s2,o)=>s2+(+o.total||0),0);const diff=(+D.day.count)-((+D.day.open||0)+cashSales);if(Math.abs(diff)>=0.01)R.cash.push({k,diff})}}
   R.gp=R.costedRev-R.cogs;R.gpPct=R.costedRev?R.gp/R.costedRev*100:0;R.net=R.gp-R.fee;R.avg=R.bills?R.rev/R.bills:0;R.wasteV=Object.values(R.waste).reduce((a,b)=>a+b,0);return R}
-async function runReport(){if(rpBusy||!db)return;const a=$('#rpFrom').value,b=$('#rpTo').value;if(!a||!b||a>b){toast('เลือกช่วงวันให้ถูกต้อง');return}
+async function runReport(){if(rpBusy||!db)return;if(!online){$('#rpStatus').textContent='กำลังเชื่อมต่อข้อมูล…';clearTimeout(runReport.t);runReport.t=setTimeout(runReport,1000);return}const a=$('#rpFrom').value,b=$('#rpTo').value;if(!a||!b||a>b){toast('เลือกช่วงวันให้ถูกต้อง');return}
   rpBusy=true;$('#rpGo').disabled=true;try{const days=dayList(a,b);const cur=await loadRange(days,'');let prev=null;
     if($('#rpCmp').checked){const n=days.length;const pb=addDays(a,-1),pa=addDays(a,-n);prev=compute(await loadRange(dayList(pa,pb),'ช่วงก่อนหน้า'));prev.from=pa;prev.to=pb}
     RP={cur:compute(cur),prev,from:a,to:b};$('#rpStatus').textContent=`${a} ถึง ${b} · ${days.length} วัน${prev?` · เทียบกับ ${prev.from} ถึง ${prev.to}`:''}`;renderReport()}
