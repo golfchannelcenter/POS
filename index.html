@@ -124,6 +124,9 @@ body.staff .adm{display:none!important}
 @media(max-width:900px){.pos{grid-template-columns:minmax(0,1fr)}.cart{position:static}.lines{max-height:none}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}nav a{padding:8px 10px}}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
+#printArea{display:none}
+#prnConnect[hidden]{display:none}
+@media print{body>*:not(#printArea){display:none!important}#printArea{display:block!important}#printArea img{width:100%;display:block}@page{margin:0}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -232,11 +235,25 @@ body.staff .adm{display:none!important}
       <label>ชื่อร้าน<input name="name" maxlength="60"></label>
       <label>พร้อมเพย์ (เบอร์มือถือ หรือเลขผู้เสียภาษี 13 หลัก)<input name="pp" inputmode="numeric" maxlength="20"></label>
       <label>แอปเดลิเวอรี และ % GP ที่แอปหัก (คั่นด้วยจุลภาค)<input name="apps" placeholder="Grab:30, LINE MAN:30, Robinhood:28"></label>
+      <label>ข้อความหัวใบเสร็จ (ที่อยู่ เบอร์โทร · ไม่บังคับ)<input name="rhead" maxlength="120" placeholder="สาขา… โทร 0xx-xxx-xxxx"></label>
+      <label>ข้อความท้ายใบเสร็จ<input name="rfoot" maxlength="120" placeholder="ขอบคุณที่อุดหนุนค่ะ"></label>
       <div class="grp"><b>บรรจุภัณฑ์ต่อบิล</b><p class="small muted" style="margin:0 0 6px">ใช้ครั้งเดียวต่อบิลตามประเภทออเดอร์ เช่น ถุงหิ้ว 1 ใบ สติ๊กเกอร์ปิดถุง (แก้ว/ฝา/หลอดตั้งที่เมนูแต่ละตัว)</p>
         <div style="display:grid;gap:10px"><div><span class="small">ทานที่ร้าน</span><div id="pk_dine"></div></div><div><span class="small">ส่งที่เบย์</span><div id="pk_bay"></div></div><div><span class="small">กลับบ้าน</span><div id="pk_take"></div></div><div><span class="small">เดลิเวอรี</span><div id="pk_delivery"></div></div></div></div>
       <button class="pri" type="submit">บันทึก</button>
       <p class="small muted" style="margin:0">เครื่องแคชเชียร์และจอบาร์ที่ล็อกอินบัญชีร้านจะเห็นข้อมูลชุดเดียวกันทันที</p>
     </form>
+    <div class="card form" style="margin-top:16px" id="prnCard">
+      <h3 style="margin:0">เครื่องพิมพ์ใบเสร็จ <span class="small muted" style="font-weight:400">· ตั้งค่าเฉพาะเครื่องนี้</span></h3>
+      <label>วิธีพิมพ์<select id="prnMode">
+        <option value="ble">บลูทูธตรง (Chrome บน Android/คอม · บน iPad ใช้แอป Bluefy)</option>
+        <option value="share">ส่งรูปใบเสร็จไปแอปเครื่องพิมพ์ (แชร์)</option>
+        <option value="sys">พิมพ์ผ่านระบบ (AirPrint / เครื่องพิมพ์ที่ต่อกับคอม)</option>
+        <option value="off">ไม่พิมพ์</option></select></label>
+      <div class="row"><label>ขนาดกระดาษ<select id="prnW"><option value="58">58 มม.</option><option value="80">80 มม.</option></select></label>
+        <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="prnAuto" style="width:auto"> พิมพ์อัตโนมัติเมื่อรับเงิน</label></div>
+      <div class="row"><button type="button" id="prnConnect">เชื่อมต่อเครื่องพิมพ์</button><button type="button" class="ghost" id="prnTest">พิมพ์ทดสอบ</button></div>
+      <p class="small muted" id="prnStat" style="margin:0"></p>
+    </div>
     <div class="card adm" style="margin-top:16px;max-width:760px">
       <h3 style="margin-top:0">ผู้ใช้และสิทธิ์</h3>
       <p class="small muted" style="margin-top:-6px">เจ้าของ/แอดมิน: ทำได้ทุกอย่าง · พนักงาน: ขาย บาร์ ยอดขาย รับเงิน ปิดยอด แต่แก้เมนูและตั้งค่าไม่ได้</p>
@@ -253,6 +270,7 @@ body.staff .adm{display:none!important}
 
 <div class="modal" id="modal" role="dialog" aria-modal="true"><div class="dlg" id="dlg"></div></div>
 <div class="toast" id="toast" role="status"></div>
+<div id="printArea"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script src="firebase-config.js"></script>
@@ -366,7 +384,7 @@ function applyUse(use,sign){for(const [id,q] of Object.entries(use||{}))if(stock
 function orderUse(o){if(o.use)return o.use;const u={};for(const i of o.items||[]){const st=stock[i.mid];if(i.mid&&st&&st.track!==false)u[i.mid]=(u[i.mid]||0)+(+i.qty||0)}return u}
 async function saveOrder(o){const id=uid();if(await w(db.doc(`days/${today}/orders/${id}`).set(o))){applyUse(o.use,-1);toast(`ออเดอร์ #${pad(o.no)} ส่งเข้าบาร์แล้ว`);cart=[];ref='';appRef='';$('#disc').value=0;renderRef();renderCart()}}
 $('#btnHold').onclick=()=>{if(!validRef())return;saveOrder(buildOrder())};
-$('#btnPay').onclick=()=>{if(!validRef())return;const o=buildOrder();payDialog(o.total,otype==='delivery',(pay)=>{Object.assign(o,pay,{paid:true});saveOrder(o)})};
+$('#btnPay').onclick=()=>{if(!validRef())return;const o=buildOrder();payDialog(o.total,otype==='delivery',(pay)=>{Object.assign(o,pay,{paid:true});if(PRN.auto)printReceipt(o);saveOrder(o)})};
 
 /* ---------- payment ---------- */
 function crc16(s){let c=0xFFFF;for(let i=0;i<s.length;i++){c^=s.charCodeAt(i)<<8;for(let j=0;j<8;j++)c=(c&0x8000)?((c<<1)^0x1021):(c<<1);c&=0xFFFF}return c.toString(16).toUpperCase().padStart(4,'0')}
@@ -393,6 +411,55 @@ function payDialog(total,isDelivery,done){
     $('#pNo').onclick=closeDlg;
     $('#pYes').onclick=()=>{const recv=m==='cash'?(+r.value||0):total;closeDlg();done({method:m,recv,change:Math.max(0,recv-total)})}};
   draw()}
+
+
+/* ---------- receipt printing ---------- */
+const PRN=(()=>{let v={};try{v=JSON.parse(localStorage.getItem('pos_prn')||'{}')}catch(e){}return{mode:v.mode||'ble',w:v.w||'58',auto:!!v.auto}})();
+const savePrn=()=>{try{localStorage.setItem('pos_prn',JSON.stringify(PRN))}catch(e){}};
+const whereTxt=o=>o.type==='bay'?`ส่งเบย์ ${o.ref}`:o.type==='delivery'?`${o.app} ${o.appRef}`:o.type==='dine'?`ทานที่ร้าน${o.ref?' โต๊ะ '+o.ref:''}`:`กลับบ้าน${o.ref?' · '+o.ref:''}`;
+function receiptCanvas(o){const W=PRN.w==='80'?576:384,P=8,F='"Sarabun","Thonburi","Leelawadee UI","Tahoma",sans-serif';const big=W>400?1.25:1;
+  const c=document.createElement('canvas');c.width=W;c.height=4000;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,c.height);x.fillStyle='#000';x.textBaseline='top';let y=P;
+  const font=(sz,b)=>{x.font=`${b?'bold ':''}${Math.round(sz*big)}px ${F}`;return Math.round(sz*big*1.35)};
+  const wrap=(t,maxW)=>{const out=[];let line='';for(const ch of Array.from(String(t))){if(x.measureText(line+ch).width>maxW&&line){out.push(line);line=ch}else line+=ch}if(line)out.push(line);return out.length?out:['']};
+  const center=(t,sz,b)=>{const lh=font(sz,b);for(const l of wrap(t,W-2*P)){x.textAlign='center';x.fillText(l,W/2,y);y+=lh}x.textAlign='left'};
+  const lr=(l,r,sz,b)=>{const lh=font(sz,b);const rw=x.measureText(r).width;const ls=wrap(l,W-2*P-rw-12);ls.forEach((t,i)=>{x.textAlign='left';x.fillText(t,P,y);if(i===0){x.textAlign='right';x.fillText(r,W-P,y)}y+=lh});x.textAlign='left'};
+  const rule=()=>{y+=4;x.fillRect(P,y,W-2*P,2);y+=8};
+  const d=new Date(o.ts||Date.now());const ds=`${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()+543} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  center(shop.name||'ร้าน',26,true);if(shop.rhead)center(shop.rhead,18);y+=2;center(o.paid?'ใบเสร็จรับเงิน':'ใบแจ้งยอด (ยังไม่ชำระ)',20,true);
+  rule();lr(`บิล #${pad(o.no)}`,ds,19);lr(whereTxt(o),'',19);rule();
+  for(const i of o.items||[]){lr(`${i.qty}× ${i.name}`,baht((+i.unit||0)*(+i.qty||0)).replace('฿',''),20);const ex=[...(i.opts||[])];if(i.note)ex.push(i.note);if(ex.length){const lh=font(17);for(const l of wrap('   '+ex.join(' · '),W-2*P)){x.fillText(l,P,y);y+=lh}}}
+  rule();if(+o.disc){lr('รวม',baht(o.sub),20);lr('ส่วนลด','-'+baht(o.disc),20)}lr('ยอดสุทธิ',baht(o.total),26,true);
+  if(o.paid){lr('ชำระโดย',PAYS[o.method]||o.method||'',19);if(o.method==='cash'){lr('รับเงิน',baht(o.recv),19);lr('เงินทอน',baht(o.change),19)}}
+  else if(shop.pp&&typeof qrcode!=='undefined'){try{const q=qrcode(0,'M');q.addData(ppPayload(shop.pp,o.total));q.make();const n=q.getModuleCount(),cell=Math.floor(Math.min(W*0.6,260*big)/n),s0=(W-n*cell)/2;y+=8;for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(q.isDark(r,k))x.fillRect(s0+k*cell,y+r*cell,cell,cell);y+=n*cell+6;center('สแกนจ่ายพร้อมเพย์',17)}catch(e){}}
+  rule();center(shop.rfoot||'ขอบคุณค่ะ',19);y+=P+24;
+  const out=document.createElement('canvas');out.width=W;out.height=Math.ceil(y);out.getContext('2d').drawImage(c,0,0);return out}
+function escpos(cv){const W=cv.width,H=cv.height,bw=W/8,px=cv.getContext('2d').getImageData(0,0,W,H).data,parts=[[0x1b,0x40]];
+  for(let y0=0;y0<H;y0+=128){const h=Math.min(128,H-y0),buf=new Uint8Array(8+bw*h);buf.set([0x1d,0x76,0x30,0,bw&255,bw>>8,h&255,h>>8]);
+    for(let y=0;y<h;y++)for(let xx=0;xx<W;xx++){const i=((y0+y)*W+xx)*4;if(px[i]*.3+px[i+1]*.59+px[i+2]*.11<150)buf[8+y*bw+(xx>>3)]|=0x80>>(xx&7)}parts.push(buf)}
+  parts.push([0x1b,0x64,3]);const n=parts.reduce((a,b)=>a+b.length,0),all=new Uint8Array(n);let k=0;for(const p of parts){all.set(p,k);k+=p.length}return all}
+const BLE_SVC=['000018f0-0000-1000-8000-00805f9b34fb','e7810a71-73ae-499d-8c15-faa9aef0c3f2','49535343-fe7d-4ae5-8fa9-9fafd205e455','0000ff00-0000-1000-8000-00805f9b34fb','0000fee7-0000-1000-8000-00805f9b34fb','0000ffe0-0000-1000-8000-00805f9b34fb','0000ae30-0000-1000-8000-00805f9b34fb'];
+let bleDev=null,bleChr=null;
+const prnStat=t=>{const e=$('#prnStat');if(e)e.textContent=t};
+async function bleConnect(pick){if(!navigator.bluetooth)throw new Error('เบราว์เซอร์นี้ใช้บลูทูธไม่ได้ — บน iPad ให้เปิดระบบในแอป Bluefy หรือเลือกวิธี "แชร์"');
+  if(!bleDev||pick)bleDev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:BLE_SVC});
+  const g=bleDev.gatt.connected?bleDev.gatt:await bleDev.gatt.connect();bleChr=null;
+  for(const u of BLE_SVC){let sv;try{sv=await g.getPrimaryService(u)}catch(e){continue}for(const ch of await sv.getCharacteristics())if(ch.properties.write||ch.properties.writeWithoutResponse){bleChr=ch;break}if(bleChr)break}
+  if(!bleChr)throw new Error('ต่อได้แต่ไม่พบช่องส่งข้อมูลของเครื่องพิมพ์รุ่นนี้');bleDev.addEventListener('gattserverdisconnected',()=>{bleChr=null;prnStat('เครื่องพิมพ์หลุดการเชื่อมต่อ — จะต่อใหม่ตอนพิมพ์')},{once:true});
+  prnStat('เชื่อมต่อแล้ว: '+(bleDev.name||'เครื่องพิมพ์'));return bleChr}
+async function bleSend(data){if(!bleChr||!bleDev.gatt.connected)await bleConnect(false);const ch=bleChr,N=ch.properties.writeWithoutResponse?100:180;
+  for(let i=0;i<data.length;i+=N){const part=data.slice(i,i+N);if(ch.properties.writeWithoutResponse&&ch.writeValueWithoutResponse){await ch.writeValueWithoutResponse(part);await new Promise(r=>setTimeout(r,8))}else await ch.writeValue(part)}}
+function dataUrlFile(u,name){const b=atob(u.split(',')[1]),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return new File([a],name,{type:'image/png'})}
+function printReceipt(o,manual){if(PRN.mode==='off'){if(manual)toast('ตั้งค่าวิธีพิมพ์ในแท็บ "ตั้งค่า" ก่อน');return}
+  let cv;try{cv=receiptCanvas(o)}catch(e){toast('สร้างใบเสร็จไม่ได้');return}
+  if(PRN.mode==='ble'){bleSend(escpos(cv)).then(()=>toast('ส่งพิมพ์แล้ว')).catch(e=>{toast('พิมพ์ไม่สำเร็จ: '+(e.message||e));prnStat(e.message||String(e))});return}
+  const url=cv.toDataURL('image/png');
+  if(PRN.mode==='share'){const f=dataUrlFile(url,`receipt-${pad(o.no)}.png`);if(navigator.canShare&&navigator.canShare({files:[f]}))navigator.share({files:[f]}).catch(()=>{});else{const a=document.createElement('a');a.href=url;a.download=f.name;a.click()}return}
+  const pa=$('#printArea');pa.innerHTML=`<style>@page{size:${PRN.w}mm auto;margin:0}</style><img alt="">`;const im=pa.querySelector('img');im.onload=()=>{window.print()};im.src=url}
+(function initPrn(){const m=$('#prnMode'),wd=$('#prnW'),au=$('#prnAuto');m.value=PRN.mode;wd.value=PRN.w;au.checked=PRN.auto;
+  const upd=()=>{$('#prnConnect').hidden=PRN.mode!=='ble';prnStat(PRN.mode==='ble'?(navigator.bluetooth?'กด "เชื่อมต่อเครื่องพิมพ์" แล้วเลือกเครื่องจากรายการ (เปิดเครื่องพิมพ์ก่อน)':'เบราว์เซอร์นี้ไม่รองรับบลูทูธ — บน iPad ให้ติดตั้งแอป Bluefy แล้วเปิดระบบในแอปนั้น หรือเลือกวิธี "แชร์"'):PRN.mode==='share'?'ตอนพิมพ์จะเปิดหน้าแชร์ ให้เลือกแอปของเครื่องพิมพ์':PRN.mode==='sys'?'ใช้กับเครื่องพิมพ์ AirPrint หรือเครื่องพิมพ์ที่ติดตั้งในคอม':'')};
+  m.onchange=()=>{PRN.mode=m.value;savePrn();upd()};wd.onchange=()=>{PRN.w=wd.value;savePrn()};au.onchange=()=>{PRN.auto=au.checked;savePrn()};
+  $('#prnConnect').onclick=()=>bleConnect(true).catch(e=>{if(e&&e.name==='NotFoundError')return;prnStat(e.message||String(e))});
+  $('#prnTest').onclick=()=>printReceipt({no:0,ts:Date.now(),type:'take',ref:'ทดสอบ',items:[{name:'ลาเต้เย็น',qty:1,unit:65,opts:['หวานน้อย']},{name:'ครัวซองต์เนยสด',qty:2,unit:55,opts:[]}],sub:175,disc:0,total:175,paid:true,method:'cash',recv:200,change:25},true);upd()})();
 
 /* ---------- bar ---------- */
 function beep(){if(!sound||!actx)return;try{const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=880;g.gain.value=.15;o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+.25)}catch(e){}}
@@ -423,7 +490,7 @@ function renderSales(){const list=salesOrders;const live=list.filter(o=>!o.cance
   $('#billT').innerHTML=`<thead><tr><th>#</th><th>เวลา</th><th>ช่องทาง</th><th>รายการ</th><th class="n">ยอด</th><th>ชำระ</th><th></th></tr></thead><tbody>`+(sorted.map(o=>`<tr class="${o.cancel?'x':''}"><td>${pad(o.no)}</td><td>${esc(o.time)}</td><td>${where(o)}</td>
     <td class="small">${esc((o.items||[]).map(i=>i.qty+'× '+i.name).join(', '))}${o.cancel?`<div>ยกเลิก: ${esc(o.cancel.reason)}</div>`:''}</td><td class="n">${baht(o.total)}</td>
     <td>${o.cancel?'-':o.paid?esc(PAYS[o.method]||o.method):'<b style="color:var(--warn)">ค้างจ่าย</b>'}</td>
-    <td>${o.cancel?'':`${!o.paid?`<button class="pri" data-pay="${esc(o.id)}">รับเงิน</button> `:''}<button class="ghost" data-cancel="${esc(o.id)}">ยกเลิก</button>`}</td></tr>`).join('')||'<tr><td colspan="7" class="muted">ยังไม่มีบิล</td></tr>')+'</tbody>';
+    <td>${o.cancel?'':`${!o.paid?`<button class="pri" data-pay="${esc(o.id)}">รับเงิน</button> `:''}<button class="ghost" data-print="${esc(o.id)}">พิมพ์</button> <button class="ghost" data-cancel="${esc(o.id)}">ยกเลิก</button>`}</td></tr>`).join('')||'<tr><td colspan="7" class="muted">ยังไม่มีบิล</td></tr>')+'</tbody>';
   const cash=paid.filter(o=>o.method==='cash').reduce((s,o)=>s+(+o.total||0),0);const open=+dayDoc.open||0;const exp=open+cash;
   $('#closeBox').innerHTML=`<div class="form" style="gap:8px"><label class="small">เงินทอนตั้งต้น<input id="cOpen" type="number" inputmode="decimal" value="${open}"></label>
     <div class="row small"><span>ขายเงินสด</span><span class="num">${baht(cash)}</span></div><div class="row"><b>ควรมีในลิ้นชัก</b><b class="num">${baht(exp)}</b></div>
@@ -432,7 +499,8 @@ function renderSales(){const list=salesOrders;const live=list.filter(o=>!o.cance
     <button id="cSave">บันทึก</button></div>`;
   $('#cSave').onclick=()=>w(db.doc('days/'+sDate).set({open:+$('#cOpen').value||0,count:$('#cCount').value===''?null:+$('#cCount').value,ts:Date.now()})).then(ok=>ok&&toast('บันทึกแล้ว'))}
 $('#billT').addEventListener('click',e=>{const p=e.target.closest('[data-pay]'),c=e.target.closest('[data-cancel]');
-  if(p){const o=salesOrders.find(x=>x.id===p.dataset.pay);if(o)payDialog(+o.total,o.type==='delivery',pay=>w(db.doc(`days/${sDate}/orders/${o.id}`).update({...pay,paid:true})))}
+  if(p){const o=salesOrders.find(x=>x.id===p.dataset.pay);if(o)payDialog(+o.total,o.type==='delivery',pay=>{if(PRN.auto)printReceipt({...o,...pay,paid:true});w(db.doc(`days/${sDate}/orders/${o.id}`).update({...pay,paid:true}))})}
+  const pr=e.target.closest('[data-print]');if(pr){const o=salesOrders.find(x=>x.id===pr.dataset.print);if(o)printReceipt(o,true)}
   if(c)ask('ยกเลิกบิล','เหตุผล',reason=>{const o=salesOrders.find(x=>x.id===c.dataset.cancel);w(db.doc(`days/${sDate}/orders/${c.dataset.cancel}`).update({cancel:{reason,ts:Date.now(),by:me}})).then(ok=>{if(ok&&o&&!o.cancel)applyUse(orderUse(o),1)})})});
 $('#sDate').addEventListener('change',e=>{sDate=e.target.value||today;subSales()});
 $('#btnCsv').onclick=async()=>{const rows=[['วันที่','เลข','เวลา','ช่องทาง','อ้างอิง','รายการ','ยอดก่อนลด','ส่วนลด','ยอดสุทธิ','ชำระ','สถานะ']];
@@ -767,9 +835,9 @@ $('#staffForm').addEventListener('submit',async e=>{e.preventDefault();const f=e
   }finally{btn.disabled=false}});
 
 /* ---------- settings ---------- */
-function fillSettings(){const f=$('#setForm');f.name.value=shop.name||'';f.pp.value=shop.pp||'';f.apps.value=shop.apps||'';const po=shop.packOrder||{};for(const k of Object.keys(TYPES))recipeEditor('pk_'+k,po[k]||[])}
+function fillSettings(){const f=$('#setForm');f.name.value=shop.name||'';f.pp.value=shop.pp||'';f.apps.value=shop.apps||'';f.rhead.value=shop.rhead||'';f.rfoot.value=shop.rfoot||'';const po=shop.packOrder||{};for(const k of Object.keys(TYPES))recipeEditor('pk_'+k,po[k]||[])}
 $('#setForm').addEventListener('submit',e=>{e.preventDefault();const f=e.target;if(!db)return;
-  const packOrder={};for(const k of Object.keys(TYPES))packOrder[k]=readRecipe('pk_'+k);w(db.doc('config/shop').set({name:f.name.value.trim()||'POS ร้านขนม',pp:f.pp.value.trim(),apps:f.apps.value.trim(),packOrder})).then(ok=>ok&&toast('บันทึกแล้ว'))});
+  const packOrder={};for(const k of Object.keys(TYPES))packOrder[k]=readRecipe('pk_'+k);w(db.doc('config/shop').set({name:f.name.value.trim()||'POS ร้านขนม',pp:f.pp.value.trim(),apps:f.apps.value.trim(),rhead:f.rhead.value.trim(),rfoot:f.rfoot.value.trim(),packOrder})).then(ok=>ok&&toast('บันทึกแล้ว'))});
 
 /* ---------- data ---------- */
 const rows=snap=>snap.docs.map(d=>({id:d.id,...d.data()}));
