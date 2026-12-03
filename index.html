@@ -211,6 +211,8 @@ body.staff .adm{display:none!important}
       <label>ชื่อร้าน<input name="name" maxlength="60"></label>
       <label>พร้อมเพย์ (เบอร์มือถือ หรือเลขผู้เสียภาษี 13 หลัก)<input name="pp" inputmode="numeric" maxlength="20"></label>
       <label>แอปเดลิเวอรี (คั่นด้วยจุลภาค)<input name="apps" placeholder="Grab, LINE MAN, Robinhood"></label>
+      <div class="grp"><b>บรรจุภัณฑ์ต่อบิล</b><p class="small muted" style="margin:0 0 6px">ใช้ครั้งเดียวต่อบิลตามประเภทออเดอร์ เช่น ถุงหิ้ว 1 ใบ สติ๊กเกอร์ปิดถุง (แก้ว/ฝา/หลอดตั้งที่เมนูแต่ละตัว)</p>
+        <div style="display:grid;gap:10px"><div><span class="small">ทานที่ร้าน</span><div id="pk_dine"></div></div><div><span class="small">ส่งที่เบย์</span><div id="pk_bay"></div></div><div><span class="small">กลับบ้าน</span><div id="pk_take"></div></div><div><span class="small">เดลิเวอรี</span><div id="pk_delivery"></div></div></div></div>
       <button class="pri" type="submit">บันทึก</button>
       <p class="small muted" style="margin:0">เครื่องแคชเชียร์และจอบาร์ที่ล็อกอินบัญชีร้านจะเห็นข้อมูลชุดเดียวกันทันที</p>
     </form>
@@ -336,7 +338,7 @@ $('#btnClear').onclick=()=>{cart=[];$('#disc').value=0;renderCart()};
 function validRef(){if(otype==='bay'&&!String(ref).trim()){toast('กรุณาใส่เลขเบย์');$('#refIn')&&$('#refIn').focus();return false}return true}
 function buildOrder(){const used=todayOrders.map(o=>+o.no||0);return{no:(used.length?Math.max(...used):0)+1,ts:Date.now(),time:hm(),date:today,type:otype,ref:String(ref).trim(),
   app:otype==='delivery'?app:'',appRef:otype==='delivery'?String(appRef).trim():'',
-  use:(()=>{const u=useOfCart();return u})(),cogs:useCost(useOfCart()),items:cart.map(l=>({mid:l.mid,name:l.name,unit:lineUnit(l),qty:l.qty,opts:l.opts.map(o=>o.n),note:l.note})),
+  use:useOfCart(),cogs:useCost(useOfCart()),cogsPack:useCost(packUseOfCart()),items:cart.map(l=>({mid:l.mid,name:l.name,unit:lineUnit(l),qty:l.qty,opts:l.opts.map(o=>o.n),note:l.note})),
   sub:sub(),disc:+$('#disc').value||0,total:grand(),by:me,paid:false,method:'',recv:0,change:0,status:'new',cancel:null}}
 function applyUse(use,sign){for(const [id,q] of Object.entries(use||{}))if(stock[id]&&q)w(db.doc('stock/'+id).update({qty:INC(sign*q)}))}
 function orderUse(o){if(o.use)return o.use;const u={};for(const i of o.items||[]){const st=stock[i.mid];if(i.mid&&st&&st.track!==false)u[i.mid]=(u[i.mid]||0)+(+i.qty||0)}return u}
@@ -389,7 +391,7 @@ function bars(rows){const mx=Math.max(1,...rows.map(r=>r[1]));return rows.length
 function renderSales(){const list=salesOrders;const live=list.filter(o=>!o.cancel);const paid=live.filter(o=>o.paid);const unpaid=live.filter(o=>!o.paid);
   const tot=paid.reduce((s,o)=>s+(+o.total||0),0);
   const withC=paid.filter(o=>o.cogs!=null),cg=withC.reduce((s2,o)=>s2+(+o.cogs||0),0),rv=withC.reduce((s2,o)=>s2+(+o.total||0),0);
-  $('#kpis').innerHTML=[['ยอดขาย (จ่ายแล้ว)',baht(tot)],...(role!=='staff'&&withC.length&&cg?[['ต้นทุน FIFO / กำไรขั้นต้น',`${baht(cg)} / ${baht(rv-cg)} (${rv?Math.round((rv-cg)/rv*100):0}%)`]]:[]),['จำนวนบิล',paid.length],['เฉลี่ยต่อบิล',baht(paid.length?tot/paid.length:0)],['ค้างจ่าย',`${unpaid.length} บิล · ${baht(unpaid.reduce((s,o)=>s+(+o.total||0),0))}`],['ยกเลิก',list.length-live.length+' บิล']].map(([k,v])=>`<div class="card kpi"><span class="small muted">${k}</span><b>${v}</b></div>`).join('');
+  $('#kpis').innerHTML=[['ยอดขาย (จ่ายแล้ว)',baht(tot)],...(role!=='staff'&&withC.length&&cg?[['ต้นทุน FIFO / กำไรขั้นต้น',`${baht(cg)} / ${baht(rv-cg)} (${rv?Math.round((rv-cg)/rv*100):0}%)`+(()=>{const pk=withC.reduce((s2,o)=>s2+(+o.cogsPack||0),0);return pk?`<div class="small muted" style="font-size:13px;font-weight:400">ในต้นทุนเป็นบรรจุภัณฑ์ ${baht(pk)}</div>`:''})()]]:[]),['จำนวนบิล',paid.length],['เฉลี่ยต่อบิล',baht(paid.length?tot/paid.length:0)],['ค้างจ่าย',`${unpaid.length} บิล · ${baht(unpaid.reduce((s,o)=>s+(+o.total||0),0))}`],['ยกเลิก',list.length-live.length+' บิล']].map(([k,v])=>`<div class="card kpi"><span class="small muted">${k}</span><b>${v}</b></div>`).join('');
   $('#byPay').innerHTML=bars(agg(paid,o=>PAYS[o.method]||o.method||'-'));
   $('#byCh').innerHTML=bars(agg(paid,o=>o.type==='delivery'?(o.app||'เดลิเวอรี'):TYPES[o.type]||o.type));
   const it={};for(const o of paid)for(const i of o.items||[]){const k=i.name;it[k]=it[k]||{q:0,v:0};it[k].q+=+i.qty||0;it[k].v+=(+i.unit||0)*(+i.qty||0)}
@@ -440,7 +442,7 @@ $('#catT').addEventListener('click',async e=>{const b=e.target.closest('button')
   else if(d.delc!=null){const c=l[+d.delc];const n=menu.filter(m=>m.cat===c).length;
     if(n){toast(`ย้าย ${n} เมนูออกจากหมวดนี้ก่อนจึงจะลบได้`);return}l.splice(+d.delc,1);saveCats(l)}});
 function renderMenuAdmin(){renderCatAdmin();const list=[...menu].sort((a,b)=>catIdx(a.cat)-catIdx(b.cat)||(a.sort||0)-(b.sort||0));
-  $('#menuT').innerHTML=`<thead><tr><th>รูป</th><th>หมวด</th><th>เมนู</th><th class="n">ราคา</th><th class="n">ราคาเดลิเวอรี</th><th class="n">ต้นทุนสูตร</th><th>ตัวเลือก</th><th>สถานะ</th><th></th></tr></thead><tbody>`+(list.map(m=>`<tr><td>${safeImg(m.img)?`<img class="thumb" src="${safeImg(m.img)}" alt="">`:'<span class="thumb"></span>'}</td><td>${esc(m.cat)}</td><td><b>${esc(m.name)}</b></td><td class="n">${baht(m.price)}</td><td class="n">${+m.dprice?baht(m.dprice):'-'}</td><td class="n">${(()=>{const r=recipeOf(m);if(!r.length)return '<span class="muted">-</span>';const c=costOf(r);return c?`${baht(c)}<div class="small muted">${m.price?Math.round(c/m.price*100)+'%':''}</div>`:'<span class="small muted">ยังไม่มีทุน</span>'})()}</td>
+  $('#menuT').innerHTML=`<thead><tr><th>รูป</th><th>หมวด</th><th>เมนู</th><th class="n">ราคา</th><th class="n">ราคาเดลิเวอรี</th><th class="n">ต้นทุนสูตร</th><th>ตัวเลือก</th><th>สถานะ</th><th></th></tr></thead><tbody>`+(list.map(m=>`<tr><td>${safeImg(m.img)?`<img class="thumb" src="${safeImg(m.img)}" alt="">`:'<span class="thumb"></span>'}</td><td>${esc(m.cat)}</td><td><b>${esc(m.name)}</b></td><td class="n">${baht(m.price)}</td><td class="n">${+m.dprice?baht(m.dprice):'-'}</td><td class="n">${(()=>{const r=recipeOf(m);if(!r.length&&!(Array.isArray(m.pack)&&m.pack.length))return '<span class="muted">-</span>';const c=costOf(r),pk=Array.isArray(m.pack)&&m.pack.length?costOf(m.pack):0;return c||pk?`${baht(c)}<div class="small muted">${m.price?Math.round(c/m.price*100)+'%':''}${pk?` · แพ็ค +${baht(pk)}`:''}</div>`:'<span class="small muted">ยังไม่มีทุน</span>'})()}</td>
     <td class="small">${esc((m.groups||[]).map(id=>(groups.find(g=>g.id===id)||{}).name).filter(Boolean).join(', '))}</td>
     <td><button class="${m.out?'pri':'ghost'}" data-out="${esc(m.id)}">${m.out?'หมด':'มีขาย'}</button></td><td><button class="ghost" data-edit="${esc(m.id)}">แก้ไข</button></td></tr>`).join('')||'<tr><td colspan="9" class="muted">ยังไม่มีเมนู</td></tr>')+'</tbody>';
   $('#grpT').innerHTML=`<thead><tr><th>ชุดตัวเลือก</th><th>ตัวเลือก</th><th>แบบ</th><th></th></tr></thead><tbody>`+(groups.map(g=>`<tr><td><b>${esc(g.name)}</b></td><td class="small">${esc((g.opts||[]).map(o=>o.n+(+o.p?` +${o.p}`:'')).join(', '))}</td><td class="small">${g.multi?'เลือกได้หลายอัน':'เลือก 1'}${g.req?' · บังคับ':''}</td><td><button class="ghost" data-gedit="${esc(g.id)}">แก้ไข</button></td></tr>`).join('')||'<tr><td colspan="4" class="muted">ยังไม่มีชุดตัวเลือก</td></tr>')+'</tbody>'}
@@ -456,19 +458,21 @@ function itemDialog(m){if(!cats.length){toast('เพิ่มหมวดก่
     <label>ชื่อเมนู<input id="iName" value="${esc(m.name)}"></label>
     <label>หมวด<select id="iCat">${opts.map(c=>`<option ${c===m.cat?'selected':''}>${esc(c)}</option>`).join('')}</select></label>
     <div class="row"><label>ราคา (บาท)<input id="iPrice" type="number" inputmode="decimal" value="${esc(m.price)}"></label><label>ราคาเดลิเวอรี<input id="iD" type="number" inputmode="decimal" placeholder="เท่าหน้าร้าน" value="${+m.dprice?esc(m.dprice):''}"></label></div>
-    <div class="grp"><b>ชุดตัวเลือก</b><div class="chips">${groups.map(g=>`<label><input type="checkbox" value="${esc(g.id)}" ${(m.groups||[]).includes(g.id)?'checked':''}>${esc(g.name)}</label>`).join('')||'<span class="muted small">ยังไม่มีชุดตัวเลือก</span>'}</div></div>
+    <div class="grp"><b>ชุดตัวเลือก</b><div class="chips" id="iGrp">${groups.map(g=>`<label><input type="checkbox" value="${esc(g.id)}" ${(m.groups||[]).includes(g.id)?'checked':''}>${esc(g.name)}</label>`).join('')||'<span class="muted small">ยังไม่มีชุดตัวเลือก</span>'}</div></div>
     <div class="grp"><b>สูตร — ตัดสต็อกเมื่อขาย 1 ที่</b><p class="small muted" style="margin:0 0 6px">ขนมที่ซื้อมาขาย = ใส่สินค้านั้น 1 ชิ้น · เครื่องดื่ม = ใส่วัตถุดิบตามสูตร</p><div id="iRcp"></div><button type="button" class="ghost small" id="iMkProd" style="margin-top:6px">+ สร้างสินค้าชื่อเดียวกับเมนูนี้ (ซื้อมาขายเป็นชิ้น)</button></div>
+    <div class="grp"><b>บรรจุภัณฑ์ต่อ 1 ที่</b><p class="small muted" style="margin:0 0 6px">เช่น แก้ว 16oz 1, ฝา 1, หลอด 1 · ตัดสต็อกและนับเป็นต้นทุนเฉพาะประเภทออเดอร์ที่ติ๊ก</p><div id="iPack"></div>
+      <div class="chips" id="iPT" style="margin-top:6px">${Object.entries(TYPES).map(([k,v])=>`<label><input type="checkbox" value="${k}" ${(m.packTypes||['bay','take','delivery']).includes(k)?'checked':''}>${v}</label>`).join('')}</div></div>
     <label>ลำดับแสดง<input id="iSort" type="number" value="${esc(m.sort||0)}"></label></div>
     <div class="row">${isNew?'':'<button class="ghost" id="iDel">ลบ</button>'}<button class="ghost" id="iNo">ยกเลิก</button><button class="pri" id="iYes">บันทึก</button></div>`);
   let img=safeImg(m.img);
-  recipeEditor('iRcp',recipeOf(m));
+  recipeEditor('iRcp',recipeOf(m));recipeEditor('iPack',Array.isArray(m.pack)?m.pack:[]);
   $('#iMkProd').onclick=async()=>{const nm=$('#iName').value.trim();if(!nm){toast('ใส่ชื่อเมนูก่อน');return}const id=uid();const d={type:'product',unit:'ชิ้น',name:nm,qty:0,min:0,track:true};stock[id]=d;if(await w(db.doc('stock/'+id).set(d))){const cur=readRecipe('iRcp');cur.push({sid:id,q:1});recipeEditor('iRcp',cur);toast('สร้างสินค้า '+nm+' แล้ว — รับของเข้าที่แท็บสต็อก')}};
   $('#iImg').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{img=await shrinkImage(f);$('#iPrev').innerHTML=`<img src="${img}" alt="">`}catch(_){toast('เปิดรูปนี้ไม่ได้ ลองรูปอื่น')}};
   $('#iImgDel').onclick=()=>{img='';$('#iImg').value='';$('#iPrev').innerHTML='<span class="ph">ไม่มีรูป</span>'};
   $('#iNo').onclick=closeDlg;
   $('#iDel')&&($('#iDel').onclick=()=>{closeDlg();w(db.doc('menu/'+m.id).delete()).then(ok=>ok&&toast('ลบแล้ว'))});
   $('#iYes').onclick=()=>{const d={name:$('#iName').value.trim(),cat:$('#iCat').value,price:+$('#iPrice').value||0,dprice:+$('#iD').value||0,
-      groups:[...document.querySelectorAll('#dlg .chips input:checked')].map(i=>i.value),sort:+$('#iSort').value||0,out:!!m.out,img,recipe:readRecipe('iRcp')};
+      groups:[...document.querySelectorAll('#iGrp input:checked')].map(i=>i.value),sort:+$('#iSort').value||0,out:!!m.out,img,recipe:readRecipe('iRcp'),pack:readRecipe('iPack'),packTypes:[...document.querySelectorAll('#iPT input:checked')].map(i=>i.value)};
     if(!d.name){toast('ใส่ชื่อเมนู');return}closeDlg();w(db.doc('menu/'+(m.id||uid())).set(d)).then(ok=>ok&&toast('บันทึกแล้ว'))}}
 $('#grpT').addEventListener('click',e=>{const b=e.target.closest('[data-gedit]');if(b)grpDialog(groups.find(g=>g.id===b.dataset.gedit))});
 $('#btnAddGrp').onclick=()=>grpDialog(null);
@@ -512,8 +516,12 @@ const itemOf=id=>items().find(x=>x.id===id);
 function recipeOf(m){if(!m)return[];if(Array.isArray(m.recipe))return m.recipe.filter(l=>l&&l.sid);const st=stock[m.id];return st&&st.track!==false?[{sid:m.id,q:1}]:[]}
 const costOf=r=>{const u={};for(const l of r||[])if(l.sid)u[l.sid]=(u[l.sid]||0)+(+l.q||0);return useCost(u)};
 function prodLeft(m){let left=null;for(const l of recipeOf(m)){const st=stock[l.sid];if(!st||st.track===false||(st.type||'product')!=='product'||!(+l.q>0))continue;const n=Math.floor((+st.qty||0)/l.q);left=left===null?n:Math.min(left,n)}return left}
-function useOfCart(){const u={};const add=(r,k)=>{for(const l of r||[])if(l.sid&&+l.q)u[l.sid]=r2((u[l.sid]||0)+l.q*k)};
-  for(const l of cart){add(recipeOf(menu.find(m=>m.id===l.mid)),l.qty);for(const o of l.opts)add(o.r,l.qty)}for(const k of Object.keys(u))if(!u[k])delete u[k];return u}
+function addUse(u,r,k){for(const l of r||[])if(l.sid&&+l.q)u[l.sid]=r4((u[l.sid]||0)+l.q*k)}
+function clean(u){for(const k of Object.keys(u))if(!u[k])delete u[k];return u}
+function foodUseOfCart(){const u={};for(const l of cart){addUse(u,recipeOf(menu.find(m=>m.id===l.mid)),l.qty);for(const o of l.opts)addUse(u,o.r,l.qty)}return clean(u)}
+function packUseOfCart(){const u={};if(!cart.length)return u;for(const l of cart){const m=menu.find(x=>x.id===l.mid);if(m&&Array.isArray(m.pack)&&(m.packTypes||['bay','take','delivery']).includes(otype))addUse(u,m.pack,l.qty)}
+  addUse(u,((shop.packOrder||{})[otype])||[],1);return clean(u)}
+function useOfCart(){const u={...foodUseOfCart()};for(const [k,q] of Object.entries(packUseOfCart()))u[k]=r4((u[k]||0)+q);return clean(u)}
 function recipeEditor(id,lines,allowNeg){const box=$('#'+id);if(!box)return;const its=items();
   const row=l=>`<div class="rcpRow"><select class="rS" aria-label="รายการสต็อก"><option value="">— เลือก —</option>${its.map(x=>`<option value="${esc(x.id)}" ${x.id===l.sid?'selected':''}>${esc(x.name)} (${esc(x.unit)})</option>`).join('')}</select><input class="rQ" type="number" inputmode="decimal" step="any" ${allowNeg?'':'min="0"'} value="${l.q??''}" placeholder="จำนวน" aria-label="จำนวน"><button type="button" class="ghost rX" aria-label="ลบ">×</button></div>`;
   box.className='rcp';box.innerHTML=(lines||[]).map(row).join('')+`<button type="button" class="ghost small rA">+ เพิ่มวัตถุดิบ/สินค้า</button>`;
@@ -630,9 +638,9 @@ $('#staffForm').addEventListener('submit',async e=>{e.preventDefault();const f=e
   }finally{btn.disabled=false}});
 
 /* ---------- settings ---------- */
-function fillSettings(){const f=$('#setForm');f.name.value=shop.name||'';f.pp.value=shop.pp||'';f.apps.value=shop.apps||''}
+function fillSettings(){const f=$('#setForm');f.name.value=shop.name||'';f.pp.value=shop.pp||'';f.apps.value=shop.apps||'';const po=shop.packOrder||{};for(const k of Object.keys(TYPES))recipeEditor('pk_'+k,po[k]||[])}
 $('#setForm').addEventListener('submit',e=>{e.preventDefault();const f=e.target;if(!db)return;
-  w(db.doc('config/shop').set({name:f.name.value.trim()||'POS ร้านขนม',pp:f.pp.value.trim(),apps:f.apps.value.trim()})).then(ok=>ok&&toast('บันทึกแล้ว'))});
+  const packOrder={};for(const k of Object.keys(TYPES))packOrder[k]=readRecipe('pk_'+k);w(db.doc('config/shop').set({name:f.name.value.trim()||'POS ร้านขนม',pp:f.pp.value.trim(),apps:f.apps.value.trim(),packOrder})).then(ok=>ok&&toast('บันทึกแล้ว'))});
 
 /* ---------- data ---------- */
 const rows=snap=>snap.docs.map(d=>({id:d.id,...d.data()}));
