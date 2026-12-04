@@ -83,6 +83,10 @@ h2{font-size:22px;margin:0 0 12px;line-height:1.2}
 .chips label:has(input:checked){border-color:var(--acc);background:var(--soft)}
 .qr{display:flex;justify-content:center;background:#fff;border-radius:12px;padding:12px}
 .qr svg{width:240px;height:240px}
+.qalert{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:30;background:#c2410c;color:#fff;border:0;border-radius:14px;padding:14px 22px;font:inherit;font-weight:700;font-size:1.1rem;box-shadow:0 8px 28px rgba(0,0,0,.3);cursor:pointer;max-width:92vw}
+.qalert[hidden]{display:none}
+.navbadge{display:inline-block;min-width:20px;padding:0 6px;margin-left:4px;border-radius:10px;background:#c2410c;color:#fff;font-size:.75rem;line-height:20px;text-align:center}
+.navbadge[hidden]{display:none}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--panel);padding:12px 18px;border-radius:12px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20}
 .toast.show{opacity:1}
 /* bar */
@@ -134,7 +138,7 @@ body.staff .adm{display:none!important}
 <header>
   <h1><span class="dot" id="dot" title="สถานะการเชื่อมต่อ"></span><span id="shopName">POS ร้านขนม</span></h1>
   <nav id="nav">
-    <a href="#pos">ขาย</a><a href="#bar">บาร์</a><a href="#sales">ยอดขาย</a><a href="#stock">สต็อก<span id="lowDot" class="lowdot" hidden></span></a><a href="#report" class="adm">รายงาน</a><a href="#menu" class="adm">เมนู</a><a href="#settings">ตั้งค่า</a>
+    <a href="#pos">ขาย</a><a href="#bar">บาร์<span id="barBadge" class="navbadge" hidden></span></a><a href="#sales">ยอดขาย</a><a href="#stock">สต็อก<span id="lowDot" class="lowdot" hidden></span></a><a href="#report" class="adm">รายงาน</a><a href="#menu" class="adm">เมนู</a><a href="#settings">ตั้งค่า</a>
   </nav>
 </header>
 <div class="banner" id="banner" hidden></div>
@@ -279,6 +283,7 @@ body.staff .adm{display:none!important}
 
 <div class="modal" id="modal" role="dialog" aria-modal="true"><div class="dlg" id="dlg"></div></div>
 <div class="toast" id="toast" role="status"></div>
+<button class="qalert" id="qAlert" type="button" hidden aria-live="assertive"></button>
 <div id="printArea"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
@@ -530,8 +535,24 @@ $('#qrForm').addEventListener('submit',e=>{e.preventDefault();const f=e.target;c
   w(db.doc('config/qr').set({url,key,on:f.on.checked})).then(ok=>ok&&toast('บันทึกแล้ว'))});
 
 /* ---------- bar ---------- */
-function beep(){if(!sound||!actx)return;try{const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=880;g.gain.value=.15;o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+.25)}catch(e){}}
-$('#btnSound').onclick=()=>{try{actx=actx||new AudioContext();sound=!sound;$('#btnSound').textContent=sound?'ปิดเสียงแจ้งเตือน':'เปิดเสียงแจ้งเตือน';if(sound)beep()}catch(e){toast('เบราว์เซอร์นี้เล่นเสียงไม่ได้')}};
+/* ---- sound alerts (เปิดไว้เป็นค่าเริ่มต้น จำไว้ในเครื่อง) ---- */
+try{sound=localStorage.getItem('pos_sound')!=='0'}catch(e){sound=true}
+function audioUnlock(){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();if(actx.state==='suspended')actx.resume()}catch(e){}}
+['pointerdown','keydown','touchstart'].forEach(ev=>document.addEventListener(ev,audioUnlock,{passive:true}));
+function tones(list,vol){if(!sound)return;audioUnlock();if(!actx)return;try{let t=actx.currentTime+.02;for(const [f,d] of list){const o=actx.createOscillator(),g=actx.createGain();o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.02);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(actx.destination);o.start(t);o.stop(t+d+.02);t+=d*.85}}catch(e){}}
+function beep(){tones([[880,.25]],.2)}
+function chimeQR(){tones([[784,.22],[1047,.22],[1319,.35],[784,.22],[1047,.22],[1319,.45]],.45)}
+const sndLabel=()=>{$('#btnSound').textContent=sound?'ปิดเสียงแจ้งเตือน':'เปิดเสียงแจ้งเตือน'};sndLabel();
+$('#btnSound').onclick=()=>{sound=!sound;try{localStorage.setItem('pos_sound',sound?'1':'0')}catch(e){}sndLabel();if(sound)chimeQR()};
+/* ออเดอร์ QR ใหม่: เสียง + แถบเตือนบนจอทุกหน้า ดังซ้ำทุก 20 วินาทีจนกว่าจะแตะรับทราบหรือกดเริ่มทำ */
+const qrAck=new Set();let qrRepeat=null;
+const pendingQR=()=>todayOrders.filter(o=>o.src==='qr'&&o.status==='new'&&!o.cancel&&!qrAck.has(o.id));
+function qrAlertUpdate(){const p=pendingQR(),n=todayOrders.filter(o=>o.status==='new'&&!o.cancel).length,a=$('#qAlert'),b=$('#barBadge');
+  b.hidden=!n;b.textContent=n;
+  if(p.length){a.hidden=false;a.textContent=`🔔 ออเดอร์ QR ใหม่ ${p.length} รายการ · เบย์ ${[...new Set(p.map(o=>o.ref))].join(', ')} — แตะเพื่อรับทราบ`;
+    if(!qrRepeat)qrRepeat=setInterval(()=>{pendingQR().length?chimeQR():qrAlertUpdate()},20000)}
+  else{a.hidden=true;clearInterval(qrRepeat);qrRepeat=null}}
+$('#qAlert').onclick=()=>{pendingQR().forEach(o=>qrAck.add(o.id));qrAlertUpdate();location.hash='#bar'};
 $('#showServed').addEventListener('change',renderBar);
 const where=o=>o.type==='bay'?`เบย์ ${esc(o.ref)}`:o.type==='delivery'?`${esc(o.app)} ${esc(o.appRef)}`:o.type==='dine'?`ทานที่ร้าน${o.ref?' โต๊ะ '+esc(o.ref):''}`:`กลับบ้าน${o.ref?' · '+esc(o.ref):''}`;
 function renderBar(){const all=$('#showServed').checked;const list=todayOrders.filter(o=>!o.cancel&&(all||o.status!=='served')).sort((a,b)=>a.ts-b.ts);
@@ -912,7 +933,7 @@ $('#setForm').addEventListener('submit',e=>{e.preventDefault();const f=e.target;
 const rows=snap=>snap.docs.map(d=>({id:d.id,...d.data()}));
 function subToday(){todayUnsub&&todayUnsub();firstLoad=true;
   todayUnsub=db.collection(`days/${today}/orders`).onSnapshot(s=>{todayOrders=rows(s);
-    const fresh=todayOrders.filter(o=>!seen.has(o.id));fresh.forEach(o=>seen.add(o.id));if(!firstLoad&&fresh.some(o=>o.status==='new'))beep();firstLoad=false;
+    const fresh=todayOrders.filter(o=>!seen.has(o.id));fresh.forEach(o=>seen.add(o.id));if(!firstLoad){if(fresh.some(o=>o.src==='qr'&&o.status==='new'))chimeQR();else if(fresh.some(o=>o.status==='new'))beep()}firstLoad=false;qrAlertUpdate();
     renderBar();if(sDate===today){salesOrders=todayOrders;if(location.hash==='#sales')renderSales()}},err)}
 function subSales(){salesUnsub&&salesUnsub();salesUnsub=null;dayUnsub&&dayUnsub();
   dayUnsub=db.doc('days/'+sDate).onSnapshot(s=>{dayDoc=s.exists?s.data():{};if(location.hash==='#sales')renderSales()},err);
