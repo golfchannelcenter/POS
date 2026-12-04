@@ -537,9 +537,14 @@ $('#qrForm').addEventListener('submit',e=>{e.preventDefault();const f=e.target;c
 /* ---------- bar ---------- */
 /* ---- sound alerts (เปิดไว้เป็นค่าเริ่มต้น จำไว้ในเครื่อง) ---- */
 try{sound=localStorage.getItem('pos_sound')!=='0'}catch(e){sound=true}
-function audioUnlock(){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();if(actx.state==='suspended')actx.resume()}catch(e){}}
-['pointerdown','keydown','touchstart'].forEach(ev=>document.addEventListener(ev,audioUnlock,{passive:true}));
-function tones(list,vol){if(!sound)return;audioUnlock();if(!actx)return;try{let t=actx.currentTime+.02;for(const [f,d] of list){const o=actx.createOscillator(),g=actx.createGain();o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.02);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(actx.destination);o.start(t);o.stop(t+d+.02);t+=d*.85}}catch(e){}}
+// iPhone/iPad: ให้เสียงดังแม้เปิดโหมดเงียบ (Safari 16.4+) และปลดล็อกเสียงด้วยการแตะครั้งแรก
+try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+let audioPrimed=false;
+function audioUnlock(){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();if(actx.state!=='running')actx.resume();
+  if(!audioPrimed){const b=actx.createBuffer(1,1,22050),src=actx.createBufferSource();src.buffer=b;src.connect(actx.destination);src.start(0);audioPrimed=true}}catch(e){}}
+['pointerdown','touchend','click','keydown'].forEach(ev=>document.addEventListener(ev,audioUnlock,{passive:true}));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&actx&&actx.state!=='running')actx.resume().catch(()=>{})});
+function tones(list,vol){if(!sound)return;audioUnlock();if(!actx)return;try{if(actx.state!=='running')actx.resume();let t=actx.currentTime+.02;for(const [f,d] of list){const o=actx.createOscillator(),g=actx.createGain();o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.02);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(actx.destination);o.start(t);o.stop(t+d+.02);t+=d*.85}}catch(e){}}
 function beep(){tones([[880,.25]],.2)}
 function chimeQR(){tones([[784,.22],[1047,.22],[1319,.35],[784,.22],[1047,.22],[1319,.45]],.45)}
 const sndLabel=()=>{$('#btnSound').textContent=sound?'ปิดเสียงแจ้งเตือน':'เปิดเสียงแจ้งเตือน'};sndLabel();
