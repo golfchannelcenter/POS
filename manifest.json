@@ -1,13 +1,26 @@
 {
-  "name": "POS ร้านขนม",
+  "name": "POS Soulnsib",
   "short_name": "POS",
-  "start_url": "./#pos",
+  "start_url": "./?site=soulnsib#pos",
   "display": "standalone",
   "background_color": "#2a1a14",
   "theme_color": "#2a1a14",
   "icons": [
-    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" },
-    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
-  ]
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ],
+  "scope": "./"
 }

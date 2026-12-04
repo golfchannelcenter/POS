@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>POS ร้านขนม</title>
-<link rel="manifest" href="manifest.json">
+<link rel="manifest" href="manifest.json" id="mfLink">
 <meta name="theme-color" content="#2a1a14">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -255,6 +255,12 @@ body.staff .adm{display:none!important}
       <button class="pri" type="submit">บันทึก</button>
       <p class="small muted" id="qrStat" style="margin:0"></p>
     </form>
+    <div class="card form" style="margin-top:16px" id="pushCard">
+      <h3 style="margin:0">แจ้งเตือนออเดอร์ QR บนเครื่องนี้ <span class="small muted" style="font-weight:400">· เด้งแม้จอดับ/ล็อกเครื่อง</span></h3>
+      <p class="small muted" style="margin:0">iPhone/iPad: เปิด POS ใน Safari → ปุ่มแชร์ → "เพิ่มไปยังหน้าจอโฮม" แล้วเปิด POS จากไอคอนนั้น (ล็อกอินใหม่ 1 ครั้ง) จึงจะเปิดแจ้งเตือนได้ · ต้องเชื่อมระบบ QR เบย์ไว้ก่อน</p>
+      <div class="row"><button type="button" class="pri" id="pushOn">เปิดแจ้งเตือนบนเครื่องนี้</button><button type="button" class="ghost" id="pushTest">ส่งทดสอบ</button><button type="button" class="ghost" id="pushOff" hidden>ปิดบนเครื่องนี้</button></div>
+      <p class="small muted" id="pushStat" style="margin:0"></p>
+    </div>
     <div class="card form" style="margin-top:16px" id="prnCard">
       <h3 style="margin:0">เครื่องพิมพ์ใบเสร็จ <span class="small muted" style="font-weight:400">· ตั้งค่าเฉพาะเครื่องนี้</span></h3>
       <label>วิธีพิมพ์<select id="prnMode">
@@ -296,6 +302,7 @@ import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,createUser
 const SITES=window.POS_SITES||null;let SITE='';
 if(SITES&&Object.keys(SITES).length){const q=new URLSearchParams(location.search).get('site');let sv=null;try{if(q&&SITES[q])localStorage.setItem('pos_site',q);sv=localStorage.getItem('pos_site')}catch(e){}
   SITE=(q&&SITES[q])?q:(sv&&SITES[sv])?sv:Object.keys(SITES)[0];window.FIREBASE_CONFIG=SITES[SITE].config;window.POS_OWNERS=SITES[SITE].owners||[]}
+if(SITE==='gcc'){const l=document.getElementById('mfLink');if(l)l.href='manifest-gcc.json'}
 const CFG=window.FIREBASE_CONFIG||{};
 const configured=CFG.apiKey&&!String(CFG.apiKey).startsWith('ใส่');
 let F=null,AUTH=null;
@@ -533,6 +540,34 @@ async function qrPoll(){if(qrBusy||!db||!online||!qrCfg.on)return;qrBusy=true;
 $('#qrForm').addEventListener('submit',e=>{e.preventDefault();const f=e.target;const url=f.url.value.trim(),key=f.key.value.trim();
   if(f.on.checked&&(!/^https:\/\//.test(url)||!key.startsWith('gccpos_'))){toast('ที่อยู่ต้องขึ้นต้นด้วย https:// และกุญแจขึ้นต้นด้วย gccpos_');return}
   w(db.doc('config/qr').set({url,key,on:f.on.checked})).then(ok=>ok&&toast('บันทึกแล้ว'))});
+
+
+/* ---------- Web Push: แจ้งเตือนออเดอร์ QR แม้จอดับ ---------- */
+let swReg=null;
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').then(r=>{swReg=r;pushStatus()}).catch(()=>{});
+const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const pushMsg=t=>{const e=$('#pushStat');if(e)e.textContent=t};
+const b64u=s=>{const p='='.repeat((4-s.length%4)%4),b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0))};
+async function pushStatus(){if(!$('#pushOn'))return;
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)){pushMsg(isIOS&&!standalone()?'ต้องเพิ่ม POS ไปยังหน้าจอโฮมก่อน แล้วเปิดจากไอคอน':'เครื่อง/เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือน');return}
+  const sub=swReg&&await swReg.pushManager.getSubscription().catch(()=>null);
+  $('#pushOff').hidden=!sub;$('#pushOn').textContent=sub?'เปิดใหม่อีกครั้ง':'เปิดแจ้งเตือนบนเครื่องนี้';
+  pushMsg(sub?'✅ เครื่องนี้รับแจ้งเตือนออเดอร์ QR อยู่':Notification.permission==='denied'?'ถูกปิดการแจ้งเตือนไว้ — เปิดใหม่ที่ ตั้งค่าเครื่อง → การแจ้งเตือน → POS':'ยังไม่ได้เปิด')}
+$('#pushOn').onclick=async()=>{
+  if(isIOS&&!standalone()){pushMsg('บน iPhone/iPad: กดปุ่มแชร์ของ Safari → "เพิ่มไปยังหน้าจอโฮม" แล้วเปิด POS จากไอคอนนั้นก่อน');return}
+  if(!('Notification' in window)||!('PushManager' in window)){pushMsg('เครื่อง/เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือน');return}
+  if(!qrCfg.url||!qrCfg.key){pushMsg('ต้องเชื่อมระบบ QR เบย์ก่อน (แอดมินตั้งค่าในการ์ด "เชื่อมระบบ QR เบย์ GCC")');return}
+  const perm=await Notification.requestPermission();if(perm!=='granted'){pushMsg('ไม่ได้อนุญาตการแจ้งเตือน');return}
+  try{pushMsg('กำลังเปิด…');swReg=swReg||await navigator.serviceWorker.register('sw.js');await navigator.serviceWorker.ready;
+    const {key}=await qrApi('/api/pos/push/key');let sub=await swReg.pushManager.getSubscription();
+    if(!sub)sub=await swReg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(key)});
+    const j=sub.toJSON();const url=location.origin+location.pathname+(SITE?'?site='+encodeURIComponent(SITE):'')+'#bar';
+    const r=await qrApi('/api/pos/push/subscribe',{method:'POST',body:JSON.stringify({endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,url})});
+    await pushStatus();pushMsg(`✅ เปิดแล้ว · ร้านนี้มีเครื่องรับแจ้งเตือน ${r.devices} เครื่อง — ลองกด "ส่งทดสอบ"`)}
+  catch(e){pushMsg('เปิดไม่สำเร็จ: '+(e.message||e))}};
+$('#pushTest').onclick=async()=>{try{const r=await qrApi('/api/pos/push/test',{method:'POST'});pushMsg(`ส่งแล้ว ${r.sent} เครื่อง — ล็อกจอแล้วรอดูได้`)}catch(e){pushMsg('ส่งไม่ได้: '+(e.message||e))}};
+$('#pushOff').onclick=async()=>{try{const sub=swReg&&await swReg.pushManager.getSubscription();if(sub){await qrApi('/api/pos/push/unsubscribe',{method:'POST',body:JSON.stringify({endpoint:sub.endpoint})}).catch(()=>{});await sub.unsubscribe()}await pushStatus()}catch(e){pushMsg(String(e.message||e))}};
 
 /* ---------- bar ---------- */
 /* ---- sound alerts (เปิดไว้เป็นค่าเริ่มต้น จำไว้ในเครื่อง) ---- */
