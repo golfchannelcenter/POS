@@ -18,6 +18,14 @@ service cloud.firestore {
     // สต็อก: ทุกคนในร้านอ่าน/อัปเดตได้ (ขายตัดสต็อก รับของ ของเสีย นับสต็อก)
     match /stock/{d} { allow read, write: if isMember(); }
     // ยอดขายรายวันและบิล: ทุกคนในร้านขาย/อัปเดตสถานะ/รับเงิน/ยกเลิกได้ ลบบิลได้เฉพาะเจ้าของ/แอดมิน
+    match /members/{p} {
+      allow read, create, update: if isMember();
+      allow delete: if isAdmin();
+      match /log/{l} {
+        allow read, create: if isMember();
+        allow update, delete: if isAdmin();
+      }
+    }
     match /days/{day} {
       allow read, write: if isMember();
       match /orders/{o} { allow read, create, update: if isMember(); allow delete: if isAdmin(); }
