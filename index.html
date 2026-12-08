@@ -156,6 +156,7 @@ body.staff .adm{display:none!important}
         <div class="seg" id="otype">
           <button data-t="dine">ทานที่ร้าน</button><button data-t="bay">ส่งที่เบย์</button><button data-t="take">กลับบ้าน</button><button data-t="delivery">เดลิเวอรี</button>
         </div>
+        <div id="editBar" class="small" hidden style="background:#fff3cd;color:#664d03;border-radius:10px;padding:8px 10px;margin:6px 0"></div>
         <div id="refBox"></div>
         <div class="lines" id="lines"></div>
         <div id="memBox" class="small" style="margin-top:6px" hidden></div>
@@ -441,7 +442,7 @@ function renderCart(){$('#lines').innerHTML=cart.length?cart.map((l,i)=>`<div cl
   $('#total').textContent=baht(grand());$('#btnPay').disabled=$('#btnHold').disabled=!cart.length||!db}
 $('#lines').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(!b)return;const l=cart[+b.dataset.i];l.qty+=+b.dataset.d;if(l.qty<=0)cart.splice(+b.dataset.i,1);renderCart()});
 $('#disc').addEventListener('input',renderCart);
-$('#btnClear').onclick=()=>{cart=[];$('#disc').value=0;discSel='';renderDiscChips();renderCart()};
+$('#btnClear').onclick=()=>{if(editing){endEdit();return}cart=[];$('#disc').value=0;discSel='';renderDiscChips();renderCart()};
 function validRef(){if(otype==='bay'&&!String(ref).trim()){toast('กรุณาใส่เลขเบย์');$('#refIn')&&$('#refIn').focus();return false}return true}
 function buildOrder(){const used=todayOrders.map(o=>+o.no||0);return{no:(used.length?Math.max(...used):0)+1,ts:Date.now(),time:hm(),date:today,type:otype,ref:String(ref).trim(),
   app:otype==='delivery'?app:'',appRef:otype==='delivery'?String(appRef).trim():'',
@@ -450,8 +451,8 @@ function buildOrder(){const used=todayOrders.map(o=>+o.no||0);return{no:(used.le
 function applyUse(use,sign){for(const [id,q] of Object.entries(use||{}))if(stock[id]&&q)w(db.doc('stock/'+id).update({qty:INC(sign*q)}))}
 function orderUse(o){if(o.use)return o.use;const u={};for(const i of o.items||[]){const st=stock[i.mid];if(i.mid&&st&&st.track!==false)u[i.mid]=(u[i.mid]||0)+(+i.qty||0)}return u}
 async function saveOrder(o){const id=uid();if(await w(db.doc(`days/${today}/orders/${id}`).set(o))){applyUse(o.use,-1);memAfterSave(o,id,today);curMember=null;renderMem();toast(`ออเดอร์ #${pad(o.no)} ส่งเข้าบาร์แล้ว`);cart=[];ref='';appRef='';$('#disc').value=0;discSel='';renderDiscChips();renderRef();renderCart()}}
-$('#btnHold').onclick=()=>{if(!validRef())return;saveOrder(buildOrder())};
-$('#btnPay').onclick=()=>{if(!validRef())return;const o=buildOrder();payDialog(o.total,otype==='delivery',(pay)=>{Object.assign(o,pay,{paid:true});if(PRN.auto)printReceipt(o);saveOrder(o)})};
+$('#btnHold').onclick=()=>{if(!validRef())return;if(editing){saveEdit(null);return}saveOrder(buildOrder())};
+$('#btnPay').onclick=()=>{if(!validRef())return;if(editing){const n=buildOrder();payDialog(n.total,otype==='delivery',pay=>saveEdit(pay));return}const o=buildOrder();payDialog(o.total,otype==='delivery',(pay)=>{Object.assign(o,pay,{paid:true});if(PRN.auto)printReceipt(o);saveOrder(o)})};
 
 /* ---------- payment ---------- */
 function crc16(s){let c=0xFFFF;for(let i=0;i<s.length;i++){c^=s.charCodeAt(i)<<8;for(let j=0;j<8;j++)c=(c&0x8000)?((c<<1)^0x1021):(c<<1);c&=0xFFFF}return c.toString(16).toUpperCase().padStart(4,'0')}
@@ -698,6 +699,41 @@ $('#memFind').onclick=async()=>{const ph=normPhone($('#memQ').value),out=$('#mem
   $('#memAdjGo').onclick=async()=>{const n=Math.round(+$('#memAdj').value||0),note=$('#memAdjNote').value.trim();if(!n){toast('ใส่จำนวนแต้ม');return}if(!note){toast('ใส่เหตุผล');return}
     if(await w(db.doc('members/'+ph).update({points:INC(n)}))){memLog(ph,{type:'adjust',pts:n,note});toast('ปรับแต้มแล้ว');$('#memFind').click()}}};
 
+
+/* ---------- แก้ไขบิล (พิมพ์ผิด/ลูกค้าเปลี่ยนใจ) ---------- */
+let editing=null;
+function canEdit(o){if(o.cancel||o.src==='qr')return false;if(role==='staff')return !o.paid&&o.date===today;return true}
+function optsFromNames(m,names){const gs=(m&&m.groups||[]).map(id=>groups.find(g=>g.id===id)).filter(Boolean);const all=gs.length?gs:groups;
+  return (names||[]).map(n=>{for(const g of all){const x=(g.opts||[]).find(o=>o.n===n);if(x)return{g:g.name,n,p:+x.p||0,r:Array.isArray(x.r)?x.r:[]}}return{g:'',n,p:0,r:[]}})}
+async function startEdit(o,day){if(editing){toast('กำลังแก้ไขบิลอื่นอยู่ — บันทึกหรือยกเลิกก่อน');return}if(cart.length){toast('ล้างตะกร้าก่อน แล้วค่อยกดแก้ไข');return}
+  otype=o.type||'dine';ref=o.ref||'';app=o.app||'';appRef=o.appRef||'';
+  cart=(o.items||[]).map(i=>{const m=menu.find(x=>x.id===i.mid);const opts=optsFromNames(m,i.opts);return{key:(i.mid||i.name)+'|'+(i.opts||[]).join(',')+'|'+(i.note||''),mid:i.mid,name:i.name,opts,qty:+i.qty||1,note:i.note||''}});
+  discSel='';$('#disc').value=0;if(+o.disc){if(o.discId&&(o.discId.startsWith('rw:')||discList.some(d=>d.id===o.discId)))discSel=o.discId;else{discSel='manual';$('#disc').value=+o.disc}}
+  curMember=null;if(o.member&&o.member.phone){try{const m=await db.doc('members/'+o.member.phone).get();if(m.exists){const d=m.data();curMember={phone:o.member.phone,...d,points:(+d.points||0)+(+o.ptsUsed||0)}}}catch(e){}}
+  editing={id:o.id,day,o};document.querySelectorAll('#otype button').forEach(x=>x.classList.toggle('cur',x.dataset.t===otype));
+  location.hash='#pos';renderRef();renderGrid();renderMem();renderDiscChips();renderCart();editUI()}
+function editUI(){const b=$('#editBar');if(!b)return;b.hidden=!editing;
+  if(editing){const o=editing.o;b.innerHTML=`✏️ กำลังแก้ไขบิล <b>#${pad(o.no)}</b>${o.paid?' (จ่ายแล้ว '+baht(o.total)+')':''} — แก้รายการแล้วกดบันทึก`;
+    $('#btnHold').textContent='บันทึกการแก้ไข';$('#btnPay').hidden=!!o.paid;$('#btnPay').textContent='บันทึกและรับเงิน';$('#btnClear').textContent='ยกเลิกการแก้ไข'}
+  else{$('#btnHold').textContent='ส่งออเดอร์ จ่ายทีหลัง';$('#btnPay').hidden=false;$('#btnPay').textContent='ชำระเงิน';$('#btnClear').textContent='ล้างตะกร้า'}}
+function endEdit(){editing=null;cart=[];ref='';appRef='';discSel='';$('#disc').value=0;curMember=null;renderRef();renderMem();renderDiscChips();renderCart();editUI()}
+async function saveEdit(pay){const E=editing;if(!E)return;const o=E.o,n=buildOrder();if(!n.items.length){toast('ไม่มีรายการ — ถ้าไม่ต้องการแล้วให้กดยกเลิกบิลแทน');return}
+  const paid=!!(o.paid||pay);
+  const upd={type:n.type,ref:n.ref,app:n.app,appRef:n.appRef,use:n.use,cogs:n.cogs,cogsPack:n.cogsPack,items:n.items,sub:n.sub,disc:n.disc,discName:n.discName,discId:n.discId,total:n.total,
+    member:n.member||null,ptsUsed:n.member?(+n.ptsUsed||0):0,editedAt:Date.now(),editedBy:me,prevTotal:+o.total||0,...(pay?{...pay,paid:true}:{})};
+  const after={...o,...upd,paid};
+  if(after.member&&paid&&loyal.on&&(o.ptsEarned!=null||pay))upd.ptsEarned=earnFor(after);
+  if(!await w(db.doc(`days/${E.day}/orders/${E.id}`).update(upd)))return;
+  applyUse(orderUse(o),1);applyUse(n.use,-1);
+  // แต้ม: ปรับส่วนต่างทั้งแต้มที่ใช้และแต้มที่ได้
+  const oldPh=o.member&&o.member.phone,newPh=upd.member&&upd.member.phone;
+  const oldNet=(+o.ptsEarned||0)-(+o.ptsUsed||0),newNet=(+upd.ptsEarned||0)-(+upd.ptsUsed||0);
+  if(oldPh&&oldPh!==newPh&&oldNet){w(db.doc('members/'+oldPh).update({points:INC(-oldNet)}));memLog(oldPh,{type:'reverse',pts:-oldNet,order:E.id,no:o.no,note:'แก้ไขบิล'})}
+  if(newPh){const d=oldPh===newPh?newNet-oldNet:newNet;if(d){w(db.doc('members/'+newPh).update({points:INC(d)}));memLog(newPh,{type:'adjust',pts:d,order:E.id,no:o.no,note:'แก้ไขบิล'})}}
+  const diff=n.total-(+o.total||0);
+  toast(o.paid&&diff?`แก้ไขบิล #${pad(o.no)} แล้ว — ยอดเปลี่ยน ${diff>0?'+':''}${baht(diff)} (${diff>0?'เก็บเงินเพิ่ม':'ทอนคืนลูกค้า'})`:`แก้ไขบิล #${pad(o.no)} แล้ว`);
+  if(pay&&PRN.auto)printReceipt({...after,ptsEarned:upd.ptsEarned});endEdit()}
+
 /* ---------- bar ---------- */
 /* ---- sound alerts (เปิดไว้เป็นค่าเริ่มต้น จำไว้ในเครื่อง) ---- */
 try{sound=localStorage.getItem('pos_sound')!=='0'}catch(e){sound=true}
@@ -746,9 +782,9 @@ function renderSales(){const list=salesOrders;const live=list.filter(o=>!o.cance
   $('#topT').innerHTML=`<tr><th>เมนู</th><th class="n">จำนวน</th><th class="n">ยอด (ก่อนส่วนลด)</th></tr>`+(tops.map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n">${v.q}</td><td class="n">${baht(v.v)}</td></tr>`).join('')||'<tr><td colspan="3" class="muted">ยังไม่มีข้อมูล</td></tr>');
   const sorted=[...list].sort((a,b)=>b.ts-a.ts);
   $('#billT').innerHTML=`<thead><tr><th>#</th><th>เวลา</th><th>ช่องทาง</th><th>รายการ</th><th class="n">ยอด</th><th>ชำระ</th><th></th></tr></thead><tbody>`+(sorted.map(o=>`<tr class="${o.cancel?'x':''}"><td>${pad(o.no)}</td><td>${esc(o.time)}</td><td>${where(o)}</td>
-    <td class="small">${esc((o.items||[]).map(i=>i.qty+'× '+i.name).join(', '))}${o.cancel?`<div>ยกเลิก: ${esc(o.cancel.reason)}</div>`:''}</td><td class="n">${baht(o.total)}</td>
+    <td class="small">${esc((o.items||[]).map(i=>i.qty+'× '+i.name).join(', '))}${o.cancel?`<div>ยกเลิก: ${esc(o.cancel.reason)}</div>`:''}${o.editedAt?`<div class="muted">✏️ แก้ไขโดย ${esc(o.editedBy||'')} ${hm(o.editedAt)}${o.prevTotal!=null&&o.prevTotal!==o.total?` (เดิม ${baht(o.prevTotal)})`:''}</div>`:''}</td><td class="n">${baht(o.total)}</td>
     <td>${o.cancel?'-':o.paid?esc(PAYS[o.method]||o.method):'<b style="color:var(--warn)">ค้างจ่าย</b>'}</td>
-    <td>${o.cancel?'':`${!o.paid?`<button class="pri" data-pay="${esc(o.id)}">รับเงิน</button> `:''}<button class="ghost" data-print="${esc(o.id)}">พิมพ์</button> <button class="ghost" data-cancel="${esc(o.id)}">ยกเลิก</button>`}</td></tr>`).join('')||'<tr><td colspan="7" class="muted">ยังไม่มีบิล</td></tr>')+'</tbody>';
+    <td>${o.cancel?'':`${!o.paid?`<button class="pri" data-pay="${esc(o.id)}">รับเงิน</button> `:''}${canEdit(o)?`<button class="ghost" data-edit="${esc(o.id)}">แก้ไข</button> `:''}<button class="ghost" data-print="${esc(o.id)}">พิมพ์</button> <button class="ghost" data-cancel="${esc(o.id)}">ยกเลิก</button>`}</td></tr>`).join('')||'<tr><td colspan="7" class="muted">ยังไม่มีบิล</td></tr>')+'</tbody>';
   const cash=paid.filter(o=>o.method==='cash').reduce((s,o)=>s+(+o.total||0),0);const open=+dayDoc.open||0;const exp=open+cash;
   $('#closeBox').innerHTML=`<div class="form" style="gap:8px"><label class="small">เงินทอนตั้งต้น<input id="cOpen" type="number" inputmode="decimal" value="${open}"></label>
     <div class="row small"><span>ขายเงินสด</span><span class="num">${baht(cash)}</span></div><div class="row"><b>ควรมีในลิ้นชัก</b><b class="num">${baht(exp)}</b></div>
@@ -758,6 +794,7 @@ function renderSales(){const list=salesOrders;const live=list.filter(o=>!o.cance
   $('#cSave').onclick=()=>w(db.doc('days/'+sDate).set({open:+$('#cOpen').value||0,count:$('#cCount').value===''?null:+$('#cCount').value,ts:Date.now()})).then(ok=>ok&&toast('บันทึกแล้ว'))}
 $('#billT').addEventListener('click',e=>{const p=e.target.closest('[data-pay]'),c=e.target.closest('[data-cancel]');
   if(p){const o=salesOrders.find(x=>x.id===p.dataset.pay);if(o)payDialog(+o.total,o.type==='delivery',pay=>{if(PRN.auto)printReceipt({...o,...pay,paid:true});w(db.doc(`days/${sDate}/orders/${o.id}`).update({...pay,paid:true})).then(ok=>{if(ok)memEarn({...o,...pay,paid:true},o.id,sDate)})})}
+  const ed=e.target.closest('[data-edit]');if(ed){const o=salesOrders.find(x=>x.id===ed.dataset.edit);if(o)startEdit(o,sDate)}
   const pr=e.target.closest('[data-print]');if(pr){const o=salesOrders.find(x=>x.id===pr.dataset.print);if(o)printReceipt(o,true)}
   if(c)ask('ยกเลิกบิล','เหตุผล',reason=>{const o=salesOrders.find(x=>x.id===c.dataset.cancel);w(db.doc(`days/${sDate}/orders/${c.dataset.cancel}`).update({cancel:{reason,ts:Date.now(),by:me}})).then(ok=>{if(ok&&o&&!o.cancel){applyUse(orderUse(o),1);memReverse(o,o.id);if(o.qrId)qrPush(o.qrId,'cancelled')}})})});
 $('#sDate').addEventListener('change',e=>{sDate=e.target.value||today;subSales()});
