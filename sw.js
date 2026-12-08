@@ -5,7 +5,7 @@ self.addEventListener('push', e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data && e.data.text() }; }
   e.waitUntil(self.registration.showNotification(d.title || 'ออเดอร์ใหม่', {
-    body: d.body || '', tag: d.tag || 'order', renotify: true, requireInteraction: true,
+    body: d.body || '', tag: d.tag || 'order', renotify: true, requireInteraction: true, silent: false, vibrate: [300, 100, 300, 100, 300],
     icon: 'icon-180.png', badge: 'icon-180.png', data: { url: d.url || './#bar' }
   }));
 });
