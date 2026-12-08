@@ -131,7 +131,7 @@ body.staff .adm{display:none!important}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}nav a{padding:8px 10px}}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
 #printArea{display:none}
-#prnConnect[hidden]{display:none}
+#prnConnect[hidden],#prnAll[hidden]{display:none}
 @media print{body>*:not(#printArea){display:none!important}#printArea{display:block!important}#printArea img{width:100%;display:block}@page{margin:0}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -299,7 +299,7 @@ body.staff .adm{display:none!important}
         <option value="off">ไม่พิมพ์</option></select></label>
       <div class="row"><label>ขนาดกระดาษ<select id="prnW"><option value="58">58 มม.</option><option value="80">80 มม.</option></select></label>
         <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="prnAuto" style="width:auto"> พิมพ์อัตโนมัติเมื่อรับเงิน</label></div>
-      <div class="row"><button type="button" id="prnConnect">เชื่อมต่อเครื่องพิมพ์</button><button type="button" class="ghost" id="prnTest">พิมพ์ทดสอบ</button></div>
+      <div class="row"><button type="button" id="prnConnect">เชื่อมต่อเครื่องพิมพ์</button><button type="button" class="ghost small" id="prnAll">ไม่เจอ? แสดงอุปกรณ์ทั้งหมด</button><button type="button" class="ghost" id="prnTest">พิมพ์ทดสอบ</button></div>
       <p class="small muted" id="prnStat" style="margin:0"></p>
     </div>
     <div class="card adm" style="margin-top:16px;max-width:760px">
@@ -509,8 +509,9 @@ function escpos(cv){const W=cv.width,H=cv.height,bw=W/8,px=cv.getContext('2d').g
 const BLE_SVC=['000018f0-0000-1000-8000-00805f9b34fb','e7810a71-73ae-499d-8c15-faa9aef0c3f2','49535343-fe7d-4ae5-8fa9-9fafd205e455','0000ff00-0000-1000-8000-00805f9b34fb','0000fee7-0000-1000-8000-00805f9b34fb','0000ffe0-0000-1000-8000-00805f9b34fb','0000ae30-0000-1000-8000-00805f9b34fb'];
 let bleDev=null,bleChr=null;
 const prnStat=t=>{const e=$('#prnStat');if(e)e.textContent=t};
-async function bleConnect(pick){if(!navigator.bluetooth)throw new Error('เบราว์เซอร์นี้ใช้บลูทูธไม่ได้ — บน iPad ให้เปิดระบบในแอป Bluefy หรือเลือกวิธี "แชร์"');
-  if(!bleDev||pick)bleDev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:BLE_SVC});
+const BLE_NAMES=['PHMK','MPT','MTP','Printer','PRINTER','printer','BlueTooth','Bluetooth','POS','XP-','XP','T58','T80','PT-','RPP','GP-','ZJ','JP','QS','IposPrinter','InnerPrinter','MHT','HM-','58','80','BT'];
+async function bleConnect(pick,all){if(!navigator.bluetooth)throw new Error('เบราว์เซอร์นี้ใช้บลูทูธไม่ได้ — บน iPad ให้เปิดระบบในแอป Bluefy หรือเลือกวิธี "แชร์"');
+  if(!bleDev||pick)bleDev=await navigator.bluetooth.requestDevice(all?{acceptAllDevices:true,optionalServices:BLE_SVC}:{filters:[...BLE_SVC.map(u=>({services:[u]})),...BLE_NAMES.map(n=>({namePrefix:n}))],optionalServices:BLE_SVC});
   const g=bleDev.gatt.connected?bleDev.gatt:await bleDev.gatt.connect();bleChr=null;
   for(const u of BLE_SVC){let sv;try{sv=await g.getPrimaryService(u)}catch(e){continue}for(const ch of await sv.getCharacteristics())if(ch.properties.write||ch.properties.writeWithoutResponse){bleChr=ch;break}if(bleChr)break}
   if(!bleChr)throw new Error('ต่อได้แต่ไม่พบช่องส่งข้อมูลของเครื่องพิมพ์รุ่นนี้');bleDev.addEventListener('gattserverdisconnected',()=>{bleChr=null;prnStat('เครื่องพิมพ์หลุดการเชื่อมต่อ — จะต่อใหม่ตอนพิมพ์')},{once:true});
@@ -525,9 +526,10 @@ function printReceipt(o,manual){if(PRN.mode==='off'){if(manual)toast('ตั้�
   if(PRN.mode==='share'){const f=dataUrlFile(url,`receipt-${pad(o.no)}.png`);if(navigator.canShare&&navigator.canShare({files:[f]}))navigator.share({files:[f]}).catch(()=>{});else{const a=document.createElement('a');a.href=url;a.download=f.name;a.click()}return}
   const pa=$('#printArea');pa.innerHTML=`<style>@page{size:${PRN.w}mm auto;margin:0}</style><img alt="">`;const im=pa.querySelector('img');im.onload=()=>{window.print()};im.src=url}
 (function initPrn(){const m=$('#prnMode'),wd=$('#prnW'),au=$('#prnAuto');m.value=PRN.mode;wd.value=PRN.w;au.checked=PRN.auto;
-  const upd=()=>{$('#prnConnect').hidden=PRN.mode!=='ble';prnStat(PRN.mode==='ble'?(navigator.bluetooth?'กด "เชื่อมต่อเครื่องพิมพ์" แล้วเลือกเครื่องจากรายการ (เปิดเครื่องพิมพ์ก่อน)':'เบราว์เซอร์นี้ไม่รองรับบลูทูธ — บน iPad ให้ติดตั้งแอป Bluefy แล้วเปิดระบบในแอปนั้น หรือเลือกวิธี "แชร์"'):PRN.mode==='share'?'ตอนพิมพ์จะเปิดหน้าแชร์ ให้เลือกแอปของเครื่องพิมพ์':PRN.mode==='sys'?'ใช้กับเครื่องพิมพ์ AirPrint หรือเครื่องพิมพ์ที่ติดตั้งในคอม':'')};
+  const upd=()=>{$('#prnConnect').hidden=$('#prnAll').hidden=PRN.mode!=='ble';prnStat(PRN.mode==='ble'?(navigator.bluetooth?'กด "เชื่อมต่อเครื่องพิมพ์" แล้วเลือกเครื่องจากรายการ (เปิดเครื่องพิมพ์ก่อน)':'เบราว์เซอร์นี้ไม่รองรับบลูทูธ — บน iPad ให้ติดตั้งแอป Bluefy แล้วเปิดระบบในแอปนั้น หรือเลือกวิธี "แชร์"'):PRN.mode==='share'?'ตอนพิมพ์จะเปิดหน้าแชร์ ให้เลือกแอปของเครื่องพิมพ์':PRN.mode==='sys'?'ใช้กับเครื่องพิมพ์ AirPrint หรือเครื่องพิมพ์ที่ติดตั้งในคอม':'')};
   m.onchange=()=>{PRN.mode=m.value;savePrn();upd()};wd.onchange=()=>{PRN.w=wd.value;savePrn()};au.onchange=()=>{PRN.auto=au.checked;savePrn()};
-  $('#prnConnect').onclick=()=>bleConnect(true).catch(e=>{if(e&&e.name==='NotFoundError')return;prnStat(e.message||String(e))});
+  $('#prnConnect').onclick=()=>bleConnect(true).catch(e=>{if(e&&e.name==='NotFoundError'){prnStat('ไม่พบเครื่องพิมพ์ในรายการ — เปิดเครื่องพิมพ์แล้วลองใหม่ หรือกด "แสดงอุปกรณ์ทั้งหมด"');return}prnStat(e.message||String(e))});
+  $('#prnAll').onclick=()=>bleConnect(true,true).catch(e=>{if(e&&e.name==='NotFoundError')return;prnStat(e.message||String(e))});
   $('#prnTest').onclick=()=>printReceipt({no:0,ts:Date.now(),type:'take',ref:'ทดสอบ',items:[{name:'ลาเต้เย็น',qty:1,unit:65,opts:['หวานน้อย']},{name:'ครัวซองต์เนยสด',qty:2,unit:55,opts:[]}],sub:175,disc:0,total:175,paid:true,method:'cash',recv:200,change:25},true);upd()})();
 
 
