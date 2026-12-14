@@ -210,6 +210,7 @@ body.staff .adm{display:none!important}
       <button id="btnNewItem" class="adm" style="flex:none">+ เพิ่มสินค้า/วัตถุดิบ</button>
     </div>
     <p class="small muted" style="margin-top:-6px">ขายแล้วตัดตามสูตรของเมนูและตัวเลือก · ยกเลิกบิลคืนสต็อก · สินค้าเหลือ 0 เมนูขึ้น "หมด" · ตั้งสูตรได้ที่ แท็บเมนู > แก้ไข</p>
+    <div class="card" id="noCostNote" hidden style="margin-bottom:12px;border-color:var(--acc);font-size:14px"></div>
     <div class="card" style="margin-bottom:16px"><div class="scroll"><table class="stack" id="stockT"></table></div></div>
     <div class="row" style="align-items:end;margin-bottom:12px"><h2 style="margin:0">ประวัติ</h2><label style="flex:none" class="small muted">วันที่ <input type="date" id="mDate" style="max-width:180px"></label></div>
     <div class="card"><div class="scroll"><table class="stack" id="moveT"></table></div></div>
@@ -224,7 +225,7 @@ body.staff .adm{display:none!important}
       <label class="small" style="flex:none;display:flex;gap:6px;align-items:center"><input type="checkbox" id="rpCmp" checked style="width:auto;min-height:0">เทียบช่วงก่อนหน้า</label>
       <button class="pri" id="rpGo" style="flex:none">ดูรายงาน</button><button class="ghost" id="rpCsv" style="flex:none">ส่งออก CSV</button>
     </div><div class="small muted" id="rpStatus" style="margin-top:6px"></div></div>
-    <div class="rpTabs" id="rpTabs"><button data-p="dash" class="cur">ภาพรวม</button><button data-p="ch">ช่องทาง</button><button data-p="menu">เมนู</button><button data-p="time">ช่วงเวลา</button><button data-p="stock">สต็อก/สูญเสีย</button><button data-p="staff">พนักงาน</button></div>
+    <div class="rpTabs" id="rpTabs"><button data-p="dash" class="cur">ภาพรวม</button><button data-p="ch">ช่องทาง</button><button data-p="menu">เมนู</button><button data-p="time">ช่วงเวลา</button><button data-p="stock">สต็อก/สูญเสีย</button><button data-p="buy">การซื้อ</button><button data-p="staff">พนักงาน</button></div>
     <div id="rpBody"></div>
   </section>
 
@@ -888,7 +889,7 @@ function grpDialog(g){const isNew=!g;g=g||{name:'',opts:[],multi:false,req:false
 
 /* ---------- stock ---------- */
 const TYPE_TH={product:'สินค้า',ingredient:'วัตถุดิบ'};
-const MOVE_TH={receive:'รับเข้า',waste:'ของเสีย',count:'นับสต็อก',produce:'ผลิต'};
+const MOVE_TH={receive:'รับเข้า',waste:'ของเสีย',count:'นับสต็อก',produce:'ผลิต',costfix:'แก้ต้นทุน'};
 const UNITS=['ชิ้น','g','ml','ใบ','ซอง','ช็อต'];
 const r2=n=>Math.round((+n||0)*100)/100;
 const r4=n=>Math.round((+n||0)*10000)/10000;
@@ -900,6 +901,8 @@ function fifoCost(d,n){if(!d||!(n>0))return 0;const L=layersOf(d);let left=n,t=0
   if(left>1e-9){const last=L.length?L[L.length-1].c:(+d.cost||0);t+=left*last}return t}
 const unitCost=d=>{const L=layersOf(d);return L.length?L[0].c:(+(d&&d.cost)||0)};
 const stockValue=d=>layersOf(d).reduce((t,l)=>t+l.q*l.c,0);
+const zeroQty=d=>layersOf(d).filter(l=>!(l.c>0)).reduce((t,l)=>t+l.q,0);
+const noCost=d=>!!d&&(+d.qty||0)>0&&zeroQty(d)>1e-9;
 function useCost(use){let t=0;for(const [id,q] of Object.entries(use||{})){const d=stock[id];if(!d)continue;t+=q>0?fifoCost(d,q):q*unitCost(d)}return r2(t)}
 function addLotTx(id,q,c,extra){return TX('stock/'+id,d=>{if(!d)return null;const keep=layersOf(d).map(l=>({q:l.q,c:r4(l.c),ts:l.ts||0}));
   const lots=c!=null?[...keep,{q:r4(q),c:r4(c),ts:Date.now()}]:keep;return {...(extra||{}),lots,qty:r4((+d.qty||0)+q)}})}
@@ -921,23 +924,23 @@ function recipeEditor(id,lines,allowNeg){const box=$('#'+id);if(!box)return;cons
   box.onclick=e=>{if(e.target.closest('.rA')){e.target.closest('.rA').insertAdjacentHTML('beforebegin',row({}));}else if(e.target.closest('.rX'))e.target.closest('.rcpRow').remove()};
   if(!its.length)box.insertAdjacentHTML('afterbegin','<p class="small muted" style="margin:0">ยังไม่มีสินค้า/วัตถุดิบ — เพิ่มที่แท็บสต็อกก่อน</p>')}
 function readRecipe(id){return [...document.querySelectorAll('#'+id+' .rcpRow')].map(r=>({sid:r.querySelector('.rS').value,q:r2(r.querySelector('.rQ').value)})).filter(l=>l.sid&&l.q)}
-function renderStock(){const list=items();const low=list.filter(x=>(+x.qty||0)<=(+x.min||0)&&(+x.min||0)>0||(x.type==='product'&&(+x.qty||0)<=0));$('#lowDot').hidden=!low.length;
+function renderStock(){const list=items();{const nc=list.filter(noCost);const el=$('#noCostNote');if(el){el.hidden=!nc.length;el.innerHTML=nc.length?`⚠️ ${nc.length} รายการยังไม่มีต้นทุน (บางส่วนหรือทั้งหมด) — กำไรในรายงานจะสูงเกินจริง${role!=='staff'?' · กด "ใส่ต้นทุน" ที่รายการเพื่อเติมราคาและคำนวณบิลที่ขายไปแล้วใหม่':''}`:''}}const low=list.filter(x=>(+x.qty||0)<=(+x.min||0)&&(+x.min||0)>0||(x.type==='product'&&(+x.qty||0)<=0));$('#lowDot').hidden=!low.length;
   if(!$('#stockT'))return;const adm=role!=='staff';
   $('#stockT').innerHTML=`<thead><tr><th>รายการ</th><th>ประเภท</th><th class="n">คงเหลือ</th><th class="n">จุดสั่งซื้อ</th><th>สถานะ</th><th class="n">ทุน FIFO/หน่วย</th><th class="n">มูลค่าคงเหลือ</th><th></th></tr></thead><tbody>`+(list.map(x=>{const q=r2(x.qty),mn=+x.min||0;
     return `<tr><td><b>${esc(x.name)}</b>${x.bom&&x.bom.length?' <span class="small muted">· ผลิตเอง</span>':''}${(()=>{const L=layersOf(x).filter(l=>l.ts);return L.length>1?`<div class="small muted">ล็อต: ${esc(L.map(l=>`${r2(l.q)} @${r4(l.c)}`).join(' → '))}</div>`:''})()}</td><td>${TYPE_TH[x.type]||x.type}</td><td class="n"><b>${q}</b> ${esc(x.unit)}</td><td class="n">${mn||'-'}</td>
-    <td>${q<=0?'<span class="badge out">หมด</span>':mn&&q<=mn?'<span class="badge low">ใกล้หมด</span>':'<span class="badge ok">พอ</span>'}</td><td class="n">${unitCost(x)?`฿${r4(unitCost(x))}/${esc(x.unit)}`:'-'}</td><td class="n">${stockValue(x)?baht(stockValue(x)):'-'}</td>
-    <td style="white-space:nowrap">${x.bom&&x.bom.length?`<button class="ghost" data-prod="${esc(x.id)}">ผลิต</button> `:''}${adm?`<button class="ghost" data-sedit="${esc(x.id)}">แก้ไข</button>`:''}</td></tr>`}).join('')||`<tr><td colspan="8" class="muted">ยังไม่มีสินค้า/วัตถุดิบ${adm?' — กด "+ เพิ่มสินค้า/วัตถุดิบ"':' — ให้เจ้าของ/แอดมินเพิ่ม'}</td></tr>`)+'</tbody>';
+    <td>${q<=0?'<span class="badge out">หมด</span>':mn&&q<=mn?'<span class="badge low">ใกล้หมด</span>':'<span class="badge ok">พอ</span>'}</td><td class="n">${unitCost(x)?`฿${r4(unitCost(x))}/${esc(x.unit)}`:'-'}${noCost(x)?`<div><span class="badge low" title="มี ${r2(zeroQty(x))} ${esc(x.unit)} ที่ยังไม่มีราคาทุน">ยังไม่มีต้นทุน ${r2(zeroQty(x))}</span></div>`:''}</td><td class="n">${stockValue(x)?baht(stockValue(x)):'-'}</td>
+    <td style="white-space:nowrap">${x.bom&&x.bom.length?`<button class="ghost" data-prod="${esc(x.id)}">ผลิต</button> `:''}${adm&&noCost(x)?`<button class="pri" data-cfix="${esc(x.id)}">ใส่ต้นทุน</button> `:''}${adm?`<button class="ghost" data-sedit="${esc(x.id)}">แก้ไข</button>`:''}</td></tr>`}).join('')||`<tr><td colspan="8" class="muted">ยังไม่มีสินค้า/วัตถุดิบ${adm?' — กด "+ เพิ่มสินค้า/วัตถุดิบ"':' — ให้เจ้าของ/แอดมินเพิ่ม'}</td></tr>`)+'</tbody>';
   renderMoves()}
 function renderMoves(){if(!$('#moveT'))return;const list=[...moves].sort((a,b)=>b.ts-a.ts);const fm=(i,sign)=>`${i.name} ${sign}${r2(Math.abs(i.qty))}${i.unit?' '+i.unit:''}`;
   $('#moveT').innerHTML=`<thead><tr><th>เวลา</th><th>ประเภท</th><th>รายการ</th><th>ผู้ทำ</th><th>หมายเหตุ</th></tr></thead><tbody>`+(list.map(m=>`<tr><td>${esc(hm(m.ts))}</td><td>${esc(MOVE_TH[m.type]||m.type)}</td>
-    <td class="small">${esc((m.items||[]).map(i=>m.type==='count'?`${i.name} ${r2(i.before)}→${r2(i.after)}`:fm(i,m.type==='waste'?'−':'+')+(+i.cost?` @${i.cost}`:'')).join(', '))}${m.used&&m.used.length?`<div class="muted">ใช้: ${esc(m.used.map(i=>fm(i,'−')).join(', '))}</div>`:''}${+m.total?` · รวม ${baht(m.total)}`:''}</td>
+    <td class="small">${m.type==='costfix'?esc((m.items||[]).map(i=>`${i.name} ทุน ${i.from!=null?'฿'+r4(i.from)+' → ':''}฿${r4(i.cost)}/${i.unit||''} · เติมล็อต ${r2(i.lotQty||0)} · แก้บิล ${i.bills||0} บิล (${baht(i.delta||0)})`).join(', ')):''}${m.backdated?'<span class="badge low">ลงย้อนหลัง</span> ':''}${m.noStock?'<span class="badge">ไม่เพิ่มสต็อก</span> ':''}${m.type==='costfix'?'':esc((m.items||[]).map(i=>m.type==='count'?`${i.name} ${r2(i.before)}→${r2(i.after)}`:fm(i,m.type==='waste'?'−':'+')+(+i.cost?` @${i.cost}`:(m.type==='receive'?' (ไม่ได้กรอกราคา)':''))).join(', '))}${m.used&&m.used.length?`<div class="muted">ใช้: ${esc(m.used.map(i=>fm(i,'−')).join(', '))}</div>`:''}${+m.total?` · รวม ${baht(m.total)}`:''}</td>
     <td class="small">${esc(m.by||'')}</td><td class="small">${esc([m.supplier,m.note].filter(Boolean).join(' · '))}</td></tr>`).join('')||'<tr><td colspan="5" class="muted">ไม่มีรายการในวันนี้</td></tr>')+'</tbody>'}
 function subMoves(){movesUnsub&&movesUnsub();movesUnsub=db.collection(`days/${mDate}/moves`).onSnapshot(s=>{moves=rows(s);renderMoves()},err)}
 $('#mDate').addEventListener('change',e=>{mDate=e.target.value||today;subMoves()});
-function logMove(type,its,extra){return w(db.doc(`days/${today}/moves/${uid()}`).set({type,items:its,ts:Date.now(),by:me,...extra}))}
+function logMove(type,its,extra,day){const k=day||today;const back=k!==today;return w(db.doc(`days/${k}/moves/${uid()}`).set({type,items:its,ts:back?Date.parse(k+'T12:00:00'):Date.now(),by:me,...(back?{backdated:true,recordedAt:Date.now()}:{}),...extra}))}
 function itemOpts(filter){return items().filter(filter||(()=>true)).map(x=>`<option value="${esc(x.id)}">${esc(x.name)} (เหลือ ${r2(x.qty)} ${esc(x.unit)})</option>`).join('')}
 function needItems(){if(!items().length){toast(role==='staff'?'ยังไม่มีสินค้า/วัตถุดิบ ให้เจ้าของ/แอดมินเพิ่มก่อน':'กด "+ เพิ่มสินค้า/วัตถุดิบ" ก่อน');return false}return true}
-$('#stockT').addEventListener('click',e=>{const p=e.target.closest('[data-prod]'),ed=e.target.closest('[data-sedit]');if(p)prodDialog(p.dataset.prod);if(ed)stockItemDialog(ed.dataset.sedit)});
+$('#stockT').addEventListener('click',e=>{const p=e.target.closest('[data-prod]'),ed=e.target.closest('[data-sedit]'),cf=e.target.closest('[data-cfix]');if(p)prodDialog(p.dataset.prod);if(ed)stockItemDialog(ed.dataset.sedit);if(cf)costFixDialog(cf.dataset.cfix)});
 $('#btnNewItem').onclick=()=>stockItemDialog(null);
 function stockItemDialog(id){const x=id?itemOf(id):{name:'',type:'ingredient',unit:'g',buyUnit:'',buySize:1,min:0,bom:[],yield:1};if(!x)return;
   openDlg(`<h3>${id?'แก้ไข':'เพิ่ม'}สินค้า/วัตถุดิบ</h3><div class="form">
@@ -965,17 +968,57 @@ $('#btnRecv').onclick=()=>{if(!needItems())return;const its=items();
   const line=()=>`<div class="lineRow"><label class="small">รายการ<select class="rItem">${itemOpts()}</select></label><label class="small"><span class="rUnit">จำนวน</span><input class="rQty" type="number" inputmode="decimal" step="any" min="0" value="1"></label><label class="small">ราคา/หน่วยซื้อ<input class="rCost" type="number" inputmode="decimal" min="0" placeholder="ไม่ใส่ก็ได้"></label><button type="button" class="ghost rDel" aria-label="ลบบรรทัด">×</button></div>`;
   openDlg(`<h3>รับของเข้า</h3><label>ซัพพลายเออร์<input id="rSup" list="supList" placeholder="เช่น แม็คโคร, ร้านขนม A"><datalist id="supList">${sups.map(x=>`<option value="${esc(x)}">`).join('')}</datalist></label>
     <div id="rLines" style="display:grid;gap:8px">${line()}</div><button type="button" class="ghost" id="rAdd">+ เพิ่มรายการ</button>
-    <label>หมายเหตุ<input id="rNote" placeholder="เช่น เลขบิล"></label><div class="total small"><span>รวม</span><span class="num" id="rTot">฿0</span></div>
+    <label>หมายเหตุ<input id="rNote" placeholder="เช่น เลขบิล"></label>
+    <div class="row"><label>วันที่ซื้อ/รับของ<input type="date" id="rDate" value="${today}" max="${today}"></label></div>
+    <label class="row" style="align-items:center;gap:8px;font-weight:400"><input type="checkbox" id="rNoStock" style="width:auto;flex:none"> ของเข้าสต็อกไปแล้ว — บันทึกประวัติการซื้อและราคาเท่านั้น ไม่เพิ่มจำนวน</label>
+    <p class="small muted" id="rWarn" style="margin:0;color:var(--acc)" hidden></p>
+    <div class="total small"><span>รวม</span><span class="num" id="rTot">฿0</span></div>
     <div class="row"><button class="ghost" id="rNo">ยกเลิก</button><button class="pri" id="rYes">บันทึกรับของ</button></div>`);
+  let warned='';
   const sync=()=>{let t=0;document.querySelectorAll('#rLines .lineRow').forEach(r=>{const x=itemOf(r.querySelector('.rItem').value)||{};r.querySelector('.rUnit').textContent=`จำนวน (${x.buyUnit||''}${x.buySize>1?` = ${x.buySize} ${x.unit}`:''})`;t+=(+r.querySelector('.rQty').value||0)*(+r.querySelector('.rCost').value||0)});$('#rTot').textContent=baht(t);return t};
   sync();$('#rAdd').onclick=()=>{$('#rLines').insertAdjacentHTML('beforeend',line());sync()};
   $('#rLines').addEventListener('input',sync);$('#rLines').addEventListener('change',sync);$('#rLines').addEventListener('click',e=>{const b=e.target.closest('.rDel');if(b&&document.querySelectorAll('#rLines .lineRow').length>1){b.closest('.lineRow').remove();sync()}});
   $('#rNo').onclick=closeDlg;
   $('#rYes').onclick=async()=>{const sup=$('#rSup').value.trim(),note=$('#rNote').value.trim();
     const ls=[...document.querySelectorAll('#rLines .lineRow')].map(r=>{const x=itemOf(r.querySelector('.rItem').value);const n=+r.querySelector('.rQty').value||0,c=+r.querySelector('.rCost').value||0;return x&&n>0?{id:x.id,name:x.name,unit:x.unit,buy:n,buyUnit:x.buyUnit,qty:r4(n*x.buySize),cost:c?r4(c/x.buySize):0,price:c}:null}).filter(Boolean);
-    if(!ls.length){toast('ใส่จำนวนอย่างน้อย 1 รายการ');return}const total=sync();closeDlg();
-    for(const i of ls){const ex={};if(i.cost)ex.cost=i.cost;if(sup)ex.supplier=sup;const c=i.cost||unitCost(stock[i.id]);if(!(await w(addLotTx(i.id,i.qty,c,ex)))){toast('รับของต้องต่อเน็ต ลองใหม่อีกครั้ง');return}}
-    if(await logMove('receive',ls,{supplier:sup,note,total}))toast('รับของเข้าแล้ว')}};
+    if(!ls.length){toast('ใส่จำนวนอย่างน้อย 1 รายการ');return}
+    const day=$('#rDate').value||today,noStock=$('#rNoStock').checked;if(day>today){toast('วันที่ต้องไม่เกินวันนี้');return}
+    const miss=ls.filter(i=>!i.cost&&(noStock||!(unitCost(stock[i.id])>0)));const key=miss.map(i=>i.id).join(',');
+    if(miss.length&&warned!==key){warned=key;$('#rWarn').hidden=false;$('#rWarn').textContent=`ยังไม่ได้กรอกราคา: ${miss.map(i=>i.name).join(', ')} — ${noStock?'บันทึกย้อนหลังควรใส่ราคา':'รายการนี้ยังไม่มีต้นทุนเลย ของล็อตนี้จะถูกคิดต้นทุน 0'} · กด "บันทึกรับของ" อีกครั้งถ้าจะบันทึกโดยไม่มีราคา`;return}
+    const total=sync();closeDlg();
+    for(const i of ls){if(noStock){i.noStock=true;continue}const ex={};if(i.cost)ex.cost=i.cost;if(sup)ex.supplier=sup;const c=i.cost||unitCost(stock[i.id]);if(!(await w(addLotTx(i.id,i.qty,c,ex)))){toast('รับของต้องต่อเน็ต ลองใหม่อีกครั้ง');return}}
+    if(await logMove('receive',ls,{supplier:sup,note,total,...(noStock?{noStock:true}:{})},day)){toast(noStock?'บันทึกประวัติการซื้อแล้ว (ไม่เปลี่ยนจำนวนสต็อก)':'รับของเข้าแล้ว');
+      const fix=noStock&&ls.find(i=>i.cost&&noCost(stock[i.id]));if(fix&&role!=='staff')setTimeout(()=>costFixDialog(fix.id,fix.cost,day),400)}}};
+/* เติมต้นทุนย้อนหลัง: ล็อตที่ยังไม่มีราคา + บิลที่ขายไปแล้วที่ถูกคิดต้นทุน 0 */
+function zeroSince(d){const ts=layersOf(d).filter(l=>!(l.c>0)&&l.ts).map(l=>l.ts);return ts.length?dkey(new Date(Math.min(...ts))):addDays(today,-30)}
+function costFixDialog(id,preset,fromDay){const x=itemOf(id);if(!x)return;if(role==='staff'){toast('เฉพาะเจ้าของ/แอดมิน');return}const zq=zeroQty(x);
+  openDlg(`<h3>ใส่ต้นทุน: ${esc(x.name)}</h3><div class="form">
+    <p class="small muted" style="margin:0">คงเหลือ ${r2(x.qty)} ${esc(x.unit)} · ยังไม่มีราคา ${r2(zq)} ${esc(x.unit)}</p>
+    <div class="row">${x.buySize>1?`<label>ราคา/${esc(x.buyUnit)} (${x.buySize} ${esc(x.unit)})<input id="cfB" type="number" inputmode="decimal" step="any" min="0" value="${preset?r4(preset*x.buySize):''}"></label>`:''}<label>ต้นทุน/${esc(x.unit)}<input id="cfC" type="number" inputmode="decimal" step="any" min="0" value="${preset?r4(preset):''}"></label></div>
+    <label class="row" style="align-items:center;gap:8px;font-weight:400"><input type="checkbox" id="cfBills" checked style="width:auto;flex:none"> คำนวณต้นทุนบิลที่ขายไปแล้วใหม่ (เฉพาะส่วนที่ถูกคิดเป็น 0)</label>
+    <label>ตั้งแต่วันที่<input type="date" id="cfFrom" value="${fromDay&&fromDay<zeroSince(x)?fromDay:zeroSince(x)}" max="${today}"></label>
+    <p class="small muted" style="margin:0">ระบบจะใส่ราคานี้ให้ ${r2(zq)} ${esc(x.unit)} ที่ยังไม่มีราคาในสต็อก และบิลที่ขาย${esc(x.name)}ตั้งแต่วันที่เลือกถึงวันนี้ · บิลที่เคยแก้ด้วยวิธีนี้จะถูกปรับเป็นราคาใหม่ ไม่บวกซ้ำ</p>
+    <p class="small" id="cfMsg" style="margin:0"></p></div>
+    <div class="row"><button class="ghost" id="cfNo">ยกเลิก</button><button class="pri" id="cfYes">บันทึกต้นทุน</button></div>`);
+  const b=$('#cfB'),c=$('#cfC');if(b){b.oninput=()=>{c.value=b.value?r4(+b.value/x.buySize):''};c.oninput=()=>{b.value=c.value?r4(+c.value*x.buySize):''}}
+  $('#cfNo').onclick=closeDlg;
+  $('#cfYes').onclick=async()=>{const nc=r4(+c.value||0);if(!(nc>0)){toast('ใส่ต้นทุนมากกว่า 0');return}const doBills=$('#cfBills').checked,from=$('#cfFrom').value||today;
+    if(!online){toast('ต้องต่อเน็ตก่อน');return}const btn=$('#cfYes');btn.disabled=true;$('#cfNo').disabled=true;const msg=t=>{const m=$('#cfMsg');if(m)m.textContent=t};
+    try{let lotQty=0;msg('กำลังแก้ล็อตในสต็อก…');
+      await TX('stock/'+id,d=>{if(!d)return null;const L=layersOf(d);lotQty=L.filter(l=>!(l.c>0)).reduce((t,l)=>t+l.q,0);return {lots:L.map(l=>({q:l.q,c:l.c>0?r4(l.c):nc,ts:l.ts||0})),cost:+d.cost>0?+d.cost:nc}});
+      let bills=0,delta=0;
+      if(doBills){const days=dayList(from,today);
+        for(let i=0;i<days.length;i++){const k=days[i];msg(`กำลังคำนวณบิลใหม่ ${i+1}/${days.length} วัน (แก้แล้ว ${bills} บิล)…`);
+          const S=await db.collection(`days/${k}/orders`).get();
+          for(const dd of S.docs){const o=dd.data();const q=+((o.use||{})[id])||0;if(!(q>0)||o.cancel)continue;
+            const old=+((o.cogsFix||{})[id])||0;const dc=nc-old;if(Math.abs(dc)<1e-9)continue;
+            let food=0;const its=(o.items||[]).map(it=>{const m=menu.find(z=>z.id===it.mid);const per=(recipeOf(m).filter(l=>l.sid===id).reduce((t,l)=>t+(+l.q||0),0));food+=per*(+it.qty||0);return per&&it.cost!=null?{...it,cost:r2(+it.cost+per*dc)}:it});
+            const packQ=Math.max(0,q-food);const d$=q*dc;
+            const upd={items:its,cogsFix:{...(o.cogsFix||{}),[id]:nc}};if(o.cogs!=null)upd.cogs=r2(+o.cogs+d$);if(packQ>1e-9)upd.cogsPack=r2((+o.cogsPack||0)+packQ*dc);
+            await updateDoc(doc(F,`days/${k}/orders/${dd.id}`),upd);bills++;delta+=d$}}}
+      await logMove('costfix',[{id,name:x.name,unit:x.unit,cost:nc,from:null,lotQty:r2(lotQty),bills,delta:r2(delta),since:doBills?from:null}],{});
+      DAYCACHE.clear();RP=null;closeDlg();toast(`บันทึกต้นทุนแล้ว · เติมล็อต ${r2(lotQty)} ${x.unit}${doBills?` · แก้บิล ${bills} บิล (ต้นทุนเพิ่ม ${baht(delta)})`:''}`)}
+    catch(e){console.error(e);msg('ไม่สำเร็จ: '+(e.code||e.message||'')+' — กดบันทึกอีกครั้งได้ (บิลที่แก้แล้วจะไม่ถูกบวกซ้ำ)');btn.disabled=false;$('#cfNo').disabled=false}}}
 $('#btnProd').onclick=()=>{const p=items().filter(x=>x.bom&&x.bom.length);if(!p.length){toast(role==='staff'?'ยังไม่มีรายการที่ตั้งสูตรผลิต':'ตั้งสูตรผลิตก่อน: แก้ไขรายการ > ผลิตเอง');return}prodDialog(p[0].id)};
 function prodDialog(id){const p=items().filter(x=>x.bom&&x.bom.length);const show=sel=>{const x=itemOf(sel);const n=+($('#pN')&&$('#pN').value)||1;
     openDlg(`<h3>ผลิต</h3><label>ผลิตอะไร<select id="pI">${p.map(y=>`<option value="${esc(y.id)}" ${y.id===sel?'selected':''}>${esc(y.name)}</option>`).join('')}</select></label>
@@ -1025,7 +1068,7 @@ async function loadDay(k){if(k!==today&&DAYCACHE.has(k))return DAYCACHE.get(k);
   const v={orders:o.docs.map(x=>({id:x.id,...x.data()})),moves:m.docs.map(x=>({id:x.id,...x.data()})),day:d.exists?d.data():null};if(k!==today)DAYCACHE.set(k,v);return v}
 async function loadRange(days,label){const out={};let done=0;for(let i=0;i<days.length;i+=12){const part=days.slice(i,i+12);const res=await Promise.all(part.map(loadDay));part.forEach((k,j)=>out[k]=res[j]);done+=part.length;$('#rpStatus').textContent=`กำลังโหลด${label} ${done}/${days.length} วัน…`}return out}
 function compute(data){const gpOf={};appList().forEach(a=>gpOf[a.name]=a.gp/100);
-  const R={days:Object.keys(data).sort(),rev:0,cogs:0,costed:0,costedRev:0,pack:0,fee:0,bills:0,disc:0,cancelN:0,cancelV:0,unpaidN:0,unpaidV:0,discBy:{},memBills:0,ptsE:0,ptsU:0,daily:{},ch:{},menu:{},opts:{},heat:{},staff:{},waste:{},wasteR:{},sup:{},variance:{},cash:[]};
+  const R={days:Object.keys(data).sort(),rev:0,cogs:0,costed:0,costedRev:0,pack:0,fee:0,bills:0,disc:0,cancelN:0,cancelV:0,unpaidN:0,unpaidV:0,discBy:{},memBills:0,ptsE:0,ptsU:0,daily:{},ch:{},menu:{},opts:{},heat:{},staff:{},waste:{},wasteR:{},sup:{},variance:{},cash:[],buys:[]};
   for(const k of R.days){const D=data[k];const dd={rev:0,gp:0,bills:0};
     for(const o of D.orders){const by=o.by||'(ไม่ระบุ)';const S=R.staff[by]=R.staff[by]||{bills:0,rev:0,disc:0,cancelN:0,cancelV:0};
       if(o.cancel){R.cancelN++;R.cancelV+=+o.total||0;const cb=o.cancel.by||by;const C=R.staff[cb]=R.staff[cb]||{bills:0,rev:0,disc:0,cancelN:0,cancelV:0};C.cancelN++;C.cancelV+=+o.total||0;continue}
@@ -1042,7 +1085,8 @@ function compute(data){const gpOf={};appList().forEach(a=>gpOf[a.name]=a.gp/100)
         for(const on of i.opts||[])R.opts[on]=(R.opts[on]||0)+q}}
     R.daily[k]=dd;
     for(const m of D.moves){if(m.type==='waste')for(const i of m.items||[]){const v=i.val!=null?+i.val:(+i.qty||0)*unitCost(stock[i.id]);R.waste[i.name]=(R.waste[i.name]||0)+v;const why=String(m.note||'อื่นๆ').split(' · ')[0];R.wasteR[why]=(R.wasteR[why]||0)+v}
-      if(m.type==='receive'){const sp=m.supplier||'(ไม่ระบุ)';R.sup[sp]=(R.sup[sp]||0)+(+m.total||0)}
+      if(m.type==='receive'){const sp=m.supplier||'(ไม่ระบุ)';R.sup[sp]=(R.sup[sp]||0)+(+m.total||0);
+        for(const i of m.items||[]){const price=+i.price||0,buy=+i.buy||0;R.buys.push({k,ts:+m.ts||0,id:i.id,name:i.name,buy,buyUnit:i.buyUnit||i.unit||'',qty:+i.qty||0,unit:i.unit||'',price,cost:+i.cost||0,line:r2(buy*price),sup:m.supplier||'',by:m.by||'',note:m.note||'',noStock:!!(m.noStock||i.noStock),back:!!m.backdated})}}
       if(m.type==='count')for(const i of m.items||[]){const v=(+i.qty||0)*unitCost(stock[i.id]);const V=R.variance[i.name]=R.variance[i.name]||{qty:0,val:0,unit:i.unit||''};V.qty+=+i.qty||0;V.val+=v}}
     if(D.day&&D.day.count!=null){const cashSales=D.orders.filter(o=>!o.cancel&&o.paid&&o.method==='cash').reduce((s2,o)=>s2+(+o.total||0),0);const diff=(+D.day.count)-((+D.day.open||0)+cashSales);if(Math.abs(diff)>=0.01)R.cash.push({k,diff})}}
   R.gp=R.costedRev-R.cogs;R.gpPct=R.costedRev?R.gp/R.costedRev*100:0;R.net=R.gp-R.fee;R.avg=R.bills?R.rev/R.bills:0;R.wasteV=Object.values(R.waste).reduce((a,b)=>a+b,0);return R}
@@ -1087,6 +1131,13 @@ function renderReport(){const B=$('#rpBody');if(!B)return;if(!RP){B.innerHTML='<
       <div class="cols"><div class="card"><h3 style="margin-top:0">ของเสียตามรายการ (บาท)</h3>${bars(Object.entries(R.waste).sort((a,b)=>b[1]-a[1]))}</div><div class="card"><h3 style="margin-top:0">ของเสียตามสาเหตุ</h3>${bars(Object.entries(R.wasteR).sort((a,b)=>b[1]-a[1]))}</div>
       <div class="card"><h3 style="margin-top:0">ยอดซื้อตามซัพพลายเออร์</h3>${bars(Object.entries(R.sup).sort((a,b)=>b[1]-a[1]))}</div></div>
       <div class="card"><h3 style="margin-top:0">ส่วนต่างจากการนับสต็อก</h3><div class="scroll"><table class="stack"><thead><tr><th>รายการ</th><th class="n">ส่วนต่าง</th><th class="n">มูลค่า</th></tr></thead><tbody>${Object.entries(R.variance).sort((a,b)=>a[1].val-b[1].val).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n" style="color:${v.qty<0?'var(--acc)':'var(--ok)'}">${v.qty>0?'+':''}${r2(v.qty)} ${esc(v.unit)}</td><td class="n">${baht(v.val)}</td></tr>`).join('')||'<tr><td colspan="3" class="muted">ไม่มีการนับสต็อกในช่วงนี้</td></tr>'}</tbody></table></div><p class="small muted">ติดลบ = ของจริงน้อยกว่าระบบ (สูตรไม่ตรง ของหาย หรือไม่ได้บันทึกของเสีย)</p></div>`}
+  else if(rpPanel==='buy'){const L=[...R.buys].sort((a,b)=>b.ts-a.ts);const tot=L.reduce((a,b)=>a+b.line,0),miss=L.filter(b=>!b.price);
+    const by={};for(const b of [...R.buys].sort((a,b2)=>a.ts-b2.ts)){const X=by[b.name]=by[b.name]||{unit:b.unit,qty:0,paid:0,pq:0,last:null,prev:null,n:0,miss:0};X.n++;X.qty+=b.qty;if(b.cost>0){X.paid+=b.line;X.pq+=b.qty;X.prev=X.last;X.last=b.cost}else X.miss++}
+    const S=Object.entries(by).sort((a,b)=>b[1].paid-a[1].paid);
+    B.innerHTML=`<div class="kpis">${kpi('ยอดซื้อ (ที่กรอกราคา)',baht(tot),tot,null)}${kpi('ครั้งที่รับของ',L.length+' รายการ',0,null)}${kpi('ไม่ได้กรอกราคา',miss.length+' รายการ',0,null)}</div>
+      ${miss.length?`<div class="card" style="border-color:var(--acc);margin-bottom:16px;font-size:14px">⚠️ ${miss.length} รายการไม่ได้กรอกราคา ยอดซื้อจึงต่ำกว่าจริง · แก้ต้นทุนได้ที่แท็บสต็อก > "ใส่ต้นทุน" · ถ้าจะลงราคาซื้อย้อนหลังให้ใช้ "รับของเข้า" เลือกวันที่ แล้วติ๊ก "ของเข้าสต็อกไปแล้ว"</div>`:''}
+      <div class="card" style="margin-bottom:16px"><h3 style="margin-top:0">สรุปตามรายการ</h3><div class="scroll"><table class="stack"><thead><tr><th>รายการ</th><th class="n">ซื้อ</th><th class="n">จ่ายรวม</th><th class="n">ทุนเฉลี่ย</th><th class="n">ราคาล่าสุด</th><th class="n">เทียบครั้งก่อน</th></tr></thead><tbody>${S.map(([k,v])=>{const ch=v.last!=null&&v.prev!=null&&v.prev?(v.last-v.prev)/v.prev*100:null;return `<tr><td><b>${esc(k)}</b>${v.miss?` <span class="badge low">ไม่มีราคา ${v.miss} ครั้ง</span>`:''}</td><td class="n">${r2(v.qty)} ${esc(v.unit)} <span class="muted small">(${v.n} ครั้ง)</span></td><td class="n">${v.paid?baht(v.paid):'-'}</td><td class="n">${v.pq?'฿'+r4(v.paid/v.pq):'-'}</td><td class="n">${v.last!=null?'฿'+r4(v.last):'-'}</td><td class="n">${ch==null?'-':`<span style="color:${ch>0?'var(--acc)':'var(--ok)'}">${ch>0?'▲':'▼'} ${Math.abs(ch).toFixed(1)}%</span>`}</td></tr>`}).join('')||'<tr><td colspan="6" class="muted">ไม่มีการรับของในช่วงนี้</td></tr>'}</tbody></table></div><p class="small muted">ทุนเฉลี่ยและราคาล่าสุดเป็นต่อหน่วยใช้ คิดเฉพาะครั้งที่กรอกราคา</p></div>
+      <div class="card"><h3 style="margin-top:0">ประวัติการซื้อ</h3><div class="scroll"><table class="stack"><thead><tr><th>วันที่</th><th>รายการ</th><th class="n">จำนวน</th><th class="n">ราคา/หน่วยซื้อ</th><th class="n">รวม</th><th>ซัพพลายเออร์</th><th>ผู้บันทึก</th></tr></thead><tbody>${L.map(b=>`<tr><td class="small">${esc(b.k)}${b.back?' <span class="badge low">ลงย้อนหลัง</span>':''}</td><td>${esc(b.name)}${b.noStock?' <span class="badge">ไม่เพิ่มสต็อก</span>':''}</td><td class="n">${r2(b.buy)} ${esc(b.buyUnit)}${b.qty!==b.buy?` <span class="muted small">= ${r2(b.qty)} ${esc(b.unit)}</span>`:''}</td><td class="n">${b.price?baht(b.price):'<span class="badge low">ไม่ได้กรอกราคา</span>'}</td><td class="n">${b.line?baht(b.line):'-'}</td><td class="small">${esc([b.sup,b.note].filter(Boolean).join(' · '))}</td><td class="small">${esc(b.by)}</td></tr>`).join('')||'<tr><td colspan="7" class="muted">ไม่มีการรับของในช่วงนี้</td></tr>'}</tbody></table></div></div>`}
   else if(rpPanel==='staff'){B.innerHTML=`<div class="card" style="margin-bottom:16px"><h3 style="margin-top:0">ตามพนักงาน</h3><div class="scroll"><table class="stack"><thead><tr><th>พนักงาน</th><th class="n">บิล</th><th class="n">ยอดขาย</th><th class="n">ส่วนลดที่ให้</th><th class="n">ยกเลิก (บิล)</th><th class="n">ยกเลิก (บาท)</th></tr></thead><tbody>
       ${Object.entries(R.staff).sort((a,b)=>b[1].rev-a[1].rev).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n">${v.bills}</td><td class="n">${baht(v.rev)}</td><td class="n">${baht(v.disc)}</td><td class="n">${v.cancelN}</td><td class="n">${baht(v.cancelV)}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">ไม่มีข้อมูล</td></tr>'}</tbody></table></div><p class="small muted">"(ไม่ระบุ)" = บิลก่อนเปิดระบบบันทึกผู้ขาย</p></div>
       <div class="card"><h3 style="margin-top:0">เงินสดขาด/เกินรายวัน</h3><div class="scroll"><table class="stack"><thead><tr><th>วันที่</th><th class="n">ขาด/เกิน</th></tr></thead><tbody>${R.cash.map(c=>`<tr><td>${esc(c.k)}</td><td class="n" style="color:${c.diff<0?'var(--acc)':'var(--ok)'}">${c.diff>0?'+':''}${baht(c.diff)}</td></tr>`).join('')||'<tr><td colspan="2" class="muted">ไม่มีวันที่เงินขาด/เกิน (หรือยังไม่ได้ปิดยอด)</td></tr>'}</tbody></table></div></div>`}}
@@ -1112,6 +1163,7 @@ function drawTrend(R){const box=$('#rpChart');if(!box)return;let pts=R.days.map(
 $('#rpCsv').onclick=()=>{if(!RP){toast('ดูรายงานก่อน');return}const R=RP.cur;const rows=[['วันที่','บิล','ยอดขาย','กำไรขั้นต้น']].concat(R.days.map(k=>[k,R.daily[k].bills,r2(R.daily[k].rev),r2(R.daily[k].gp)]));
   rows.push([]);rows.push(['เมนู','ขาย (ชิ้น)','ยอดขาย','ต้นทุนรวม']);Object.entries(R.menu).forEach(([k,v])=>rows.push([k,v.qty,r2(v.rev),r2(v.cost)]));
   rows.push([]);rows.push(['ช่องทาง','บิล','ยอดขาย','ต้นทุน','GP แอป']);Object.entries(R.ch).forEach(([k,v])=>rows.push([k,v.bills,r2(v.rev),r2(v.cogs),r2(v.fee)]));
+  rows.push([]);rows.push(['การซื้อ: วันที่','รายการ','จำนวนซื้อ','หน่วยซื้อ','จำนวน (หน่วยใช้)','หน่วยใช้','ราคา/หน่วยซื้อ','ทุน/หน่วยใช้','รวม','ซัพพลายเออร์','หมายเหตุ','ผู้บันทึก','ไม่เพิ่มสต็อก']);[...R.buys].sort((a,b)=>a.ts-b.ts).forEach(b=>rows.push([b.k,b.name,b.buy,b.buyUnit,b.qty,b.unit,b.price||'',b.cost||'',b.line||'',b.sup,b.note,b.by,b.noStock?'ใช่':'']));
   const csv='﻿'+rows.map(r=>r.map(v=>`"${String(v??'').replace(/"/g,'""')}"`).join(',')).join('\n');
   try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=`report-${RP.from}_${RP.to}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}catch(e){toast('ส่งออกไม่ได้')}};
 
