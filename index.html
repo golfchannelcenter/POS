@@ -970,7 +970,7 @@ $('#btnRecv').onclick=()=>{if(!needItems())return;const its=items();
     <div id="rLines" style="display:grid;gap:8px">${line()}</div><button type="button" class="ghost" id="rAdd">+ เพิ่มรายการ</button>
     <label>หมายเหตุ<input id="rNote" placeholder="เช่น เลขบิล"></label>
     <div class="row"><label>วันที่ซื้อ/รับของ<input type="date" id="rDate" value="${today}" max="${today}"></label></div>
-    <label class="row" style="align-items:center;gap:8px;font-weight:400"><input type="checkbox" id="rNoStock" style="width:auto;flex:none"> ของเข้าสต็อกไปแล้ว — บันทึกประวัติการซื้อและราคาเท่านั้น ไม่เพิ่มจำนวน</label>
+    <label style="display:flex;flex-direction:row;align-items:center;gap:8px;font-weight:400"><input type="checkbox" id="rNoStock" style="width:auto;flex:none"> ของเข้าสต็อกไปแล้ว — บันทึกประวัติการซื้อและราคาเท่านั้น ไม่เพิ่มจำนวน</label>
     <p class="small muted" id="rWarn" style="margin:0;color:var(--acc)" hidden></p>
     <div class="total small"><span>รวม</span><span class="num" id="rTot">฿0</span></div>
     <div class="row"><button class="ghost" id="rNo">ยกเลิก</button><button class="pri" id="rYes">บันทึกรับของ</button></div>`);
@@ -991,11 +991,11 @@ $('#btnRecv').onclick=()=>{if(!needItems())return;const its=items();
       const fix=noStock&&ls.find(i=>i.cost&&noCost(stock[i.id]));if(fix&&role!=='staff')setTimeout(()=>costFixDialog(fix.id,fix.cost,day),400)}}};
 /* เติมต้นทุนย้อนหลัง: ล็อตที่ยังไม่มีราคา + บิลที่ขายไปแล้วที่ถูกคิดต้นทุน 0 */
 function zeroSince(d){const ts=layersOf(d).filter(l=>!(l.c>0)&&l.ts).map(l=>l.ts);return ts.length?dkey(new Date(Math.min(...ts))):addDays(today,-30)}
-function costFixDialog(id,preset,fromDay){const x=itemOf(id);if(!x)return;if(role==='staff'){toast('เฉพาะเจ้าของ/แอดมิน');return}const zq=zeroQty(x);
+function costFixDialog(id,preset,fromDay){const x=itemOf(id);if(!x)return;if(!preset){const P=layersOf(x).filter(l=>l.c>0);if(P.length)preset=P[P.length-1].c}if(role==='staff'){toast('เฉพาะเจ้าของ/แอดมิน');return}const zq=zeroQty(x);
   openDlg(`<h3>ใส่ต้นทุน: ${esc(x.name)}</h3><div class="form">
-    <p class="small muted" style="margin:0">คงเหลือ ${r2(x.qty)} ${esc(x.unit)} · ยังไม่มีราคา ${r2(zq)} ${esc(x.unit)}</p>
+    <p class="small muted" style="margin:0">คงเหลือ ${r2(x.qty)} ${esc(x.unit)} · ยังไม่มีราคา ${r2(zq)} ${esc(x.unit)}${preset?` · ใส่ราคาล่าสุดที่เคยรับไว้ให้ ตรวจสอบก่อนบันทึก`:''}</p>
     <div class="row">${x.buySize>1?`<label>ราคา/${esc(x.buyUnit)} (${x.buySize} ${esc(x.unit)})<input id="cfB" type="number" inputmode="decimal" step="any" min="0" value="${preset?r4(preset*x.buySize):''}"></label>`:''}<label>ต้นทุน/${esc(x.unit)}<input id="cfC" type="number" inputmode="decimal" step="any" min="0" value="${preset?r4(preset):''}"></label></div>
-    <label class="row" style="align-items:center;gap:8px;font-weight:400"><input type="checkbox" id="cfBills" checked style="width:auto;flex:none"> คำนวณต้นทุนบิลที่ขายไปแล้วใหม่ (เฉพาะส่วนที่ถูกคิดเป็น 0)</label>
+    <label style="display:flex;flex-direction:row;align-items:center;gap:8px;font-weight:400"><input type="checkbox" id="cfBills" checked style="width:auto;flex:none"> คำนวณต้นทุนบิลที่ขายไปแล้วใหม่ (เฉพาะส่วนที่ถูกคิดเป็น 0)</label>
     <label>ตั้งแต่วันที่<input type="date" id="cfFrom" value="${fromDay&&fromDay<zeroSince(x)?fromDay:zeroSince(x)}" max="${today}"></label>
     <p class="small muted" style="margin:0">ระบบจะใส่ราคานี้ให้ ${r2(zq)} ${esc(x.unit)} ที่ยังไม่มีราคาในสต็อก และบิลที่ขาย${esc(x.name)}ตั้งแต่วันที่เลือกถึงวันนี้ · บิลที่เคยแก้ด้วยวิธีนี้จะถูกปรับเป็นราคาใหม่ ไม่บวกซ้ำ</p>
     <p class="small" id="cfMsg" style="margin:0"></p></div>
